@@ -239,6 +239,45 @@ async function cloudKvSetState(stateObj) {
     return false;
   }
 }
+
+/**
+ * Mengirim pesan WhatsApp melalui WAHA (WhatsApp HTTP API) self-hosted.
+ * @param {string} phone62 Nomor tujuan (format 08... atau 628...)
+ * @param {string} text Isi pesan teks
+ */
+async function sendWhatsAppMessage(phone62, text) {
+  const baseUrl = String(process.env.WAHA_BASE_URL || 'http://127.0.0.1:3001').trim().replace(/\/+$/, '');
+  const apiKey = String(process.env.WAHA_API_KEY || '').trim();
+  if (!apiKey || typeof fetch !== 'function') return { skipped: true };
+
+  // Format chatId WA: 6281234567890@c.us (tanpa '+' atau '0' di depan)
+  const cleanPhone = String(phone62 || '').replace(/\D/g, '').replace(/^0/, '62');
+  if (!cleanPhone) return { skipped: true, reason: 'invalid_phone' };
+
+  try {
+    const res = await fetch(`${baseUrl}/api/sendText`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Api-Key': apiKey
+      },
+      body: JSON.stringify({
+        session: 'default',
+        chatId: `${cleanPhone}@c.us`,
+        text: String(text || '')
+      })
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      console.warn(`[WAHA] HTTP ${res.status} saat kirim WA:`, errText || res.statusText);
+      return { ok: false, status: res.status };
+    }
+    return await res.json();
+  } catch (err) {
+    console.warn('[WAHA] Gagal mengirim pesan WhatsApp:', err.message);
+    return { ok: false, error: err.message };
+  }
+}
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const revokedTokens = new Set();
 
@@ -3123,6 +3162,7 @@ module.exports = {
   hashCredential,
   issueSessionToken,
   verifySessionToken,
-  sanitizeStateForClient
+  sanitizeStateForClient,
+  sendWhatsAppMessage
 };
 
