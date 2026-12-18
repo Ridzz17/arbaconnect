@@ -165,8 +165,43 @@ CREATE TABLE audit_logs (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 12. Tabel Siklus Retur Konsinyasi, Credit Note & Pemusnahan CDOB (BAP)
+CREATE TABLE product_returns (
+    id                  VARCHAR(48) PRIMARY KEY,
+    client_uuid         VARCHAR(64) UNIQUE NOT NULL,
+    outlet_id           VARCHAR(32) NOT NULL REFERENCES outlets(id),
+    sales_id            UUID REFERENCES users(id),
+    product_sku         VARCHAR(40) NOT NULL,
+    no_batch            VARCHAR(48) NOT NULL,
+    qty                 INTEGER NOT NULL CHECK (qty > 0),
+    reason              VARCHAR(80) NOT NULL,
+    condition_note      TEXT,
+    credit_note_no      VARCHAR(48),
+    credit_note_amount  BIGINT NOT NULL DEFAULT 0,
+    bap_no              VARCHAR(48),
+    status              VARCHAR(32) NOT NULL CHECK (status IN ('PENDING_QC', 'QUARANTINED_CREDIT_NOTE', 'RESTOCKED_GOOD', 'DESTROYED_BAP')),
+    verified_by         VARCHAR(120),
+    destroyed_at        TIMESTAMPTZ,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 13. Tabel Penagihan Piutang Lapangan (AR Collection & Cicilan)
+CREATE TABLE debt_collections (
+    id              VARCHAR(48) PRIMARY KEY,
+    client_uuid     VARCHAR(64) UNIQUE NOT NULL,
+    outlet_id       VARCHAR(32) NOT NULL REFERENCES outlets(id),
+    sales_id        UUID REFERENCES users(id),
+    amount          BIGINT NOT NULL CHECK (amount > 0),
+    method          VARCHAR(32) NOT NULL CHECK (method IN ('Tunai', 'Transfer Bank', 'QRIS')),
+    reference_no    VARCHAR(64),
+    notes           TEXT,
+    collected_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE INDEX idx_orders_outlet_tanggal ON orders(outlet_id, tanggal DESC);
 CREATE INDEX idx_visits_sales_checkin  ON visits(sales_id, checkin_at DESC);
 CREATE INDEX idx_ledger_product_time   ON stock_ledger(product_id, created_at DESC);
 CREATE INDEX idx_audit_logs_sku_batch  ON audit_logs(product_sku, no_batch, created_at DESC);
 CREATE INDEX idx_audit_logs_actor_time ON audit_logs(actor, created_at DESC);
+CREATE INDEX idx_returns_outlet_status ON product_returns(outlet_id, status);
+CREATE INDEX idx_collections_outlet    ON debt_collections(outlet_id, collected_at DESC);

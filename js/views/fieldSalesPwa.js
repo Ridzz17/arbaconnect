@@ -33,6 +33,7 @@
     isSubmitting: false,
     gpsCheckedIn: true,
     gpsDistance: 12,
+    geofenceReason: '',
     checkinTime: '10:15 WIB'
   };
 
@@ -75,6 +76,12 @@
 
     // GPS check-in berlaku per outlet
     var isCheckedInHere = state.gpsCheckedIn && state.gpsOutletCode === currentOutlet.code;
+    var isGeofenceOutOfRange = isCheckedInHere && Number(state.gpsDistance) > 200;
+
+    // Smart Suggested Order berbasis histori & perputaran konsinyasi (Ide 3)
+    var suggestedOrder = window.ArbaStore.getSuggestedOrderForOutlet
+      ? window.ArbaStore.getSuggestedOrderForOutlet(currentOutlet.code)
+      : null;
 
     // Riwayat order terakhir outlet (untuk fitur Repeat Order 1-tap)
     var lastOutletOrder = appState.orders.find(function (o) {
@@ -314,18 +321,38 @@
                     type="button"
                     id="btn-gps-checkin"
                     class="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors border-0 ${
-                      isCheckedInHere
+                      isGeofenceOutOfRange
+                        ? 'bg-rose-100 text-rose-800'
+                        : isCheckedInHere
                         ? 'bg-emerald-100 text-emerald-800'
                         : 'bg-amber-100 text-amber-900'
                     }"
-                    style="background:${isCheckedInHere ? '#d1fae5' : '#fef3c7'}; color:${isCheckedInHere ? '#065f46' : '#92400e'};"
+                    style="background:${isGeofenceOutOfRange ? '#ffe4e6' : (isCheckedInHere ? '#d1fae5' : '#fef3c7')}; color:${isGeofenceOutOfRange ? '#9f1239' : (isCheckedInHere ? '#065f46' : '#92400e')};"
                   >
                     <span class="material-symbols-outlined text-[14px]">
-                      ${isCheckedInHere ? 'pin_drop' : 'location_searching'}
+                      ${isGeofenceOutOfRange ? 'wrong_location' : (isCheckedInHere ? 'pin_drop' : 'location_searching')}
                     </span>
-                    <span>${isCheckedInHere ? `GPS Valid (${state.gpsDistance}m)` : 'Check-in Lokasi'}</span>
+                    <span>${isGeofenceOutOfRange ? `Luar Radius (${state.gpsDistance}m > 200m)` : (isCheckedInHere ? `GPS Valid (${state.gpsDistance}m)` : 'Check-in Lokasi')}</span>
                   </button>
                 </div>
+
+                ${isGeofenceOutOfRange ? `
+                  <div class="p-2 rounded-lg text-[11px] space-y-1.5 mb-2" style="background:#fff1f2; border:1px solid #fda4af; color:#9f1239;">
+                    <div class="font-bold flex items-center gap-1">
+                      <span class="material-symbols-outlined text-[14px]">gpp_maybe</span>
+                      <span>Peringatan Geofence Ketat (&gt; 200m dari Titik Apotek)</span>
+                    </div>
+                    <div class="text-[10px]">Aktivitas ini akan ditandai otomatis di Audit Log Pusat. Isi alasan singkat di bawah:</div>
+                    <input
+                      id="pwa-geofence-reason"
+                      type="text"
+                      value="${window.ArbaUtils.escapeHtml(state.geofenceReason || '')}"
+                      placeholder="Contoh: Parkir di luar ruko / Apotek pindah alamat..."
+                      class="w-full px-2 py-1 rounded bg-white text-slate-900 text-[11px] border border-rose-300"
+                      style="width:100%; border:1px solid #fda4af;"
+                    />
+                  </div>
+                ` : ''}
 
                 <!-- Outlet Selector Dropdown -->
                 <select
@@ -369,10 +396,15 @@
                           <span class="material-symbols-outlined text-[13px] text-teal-700">my_location</span>
                           <span>Titik GPS: <b class="font-mono">${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}</b></span>
                         </span>
-                        <a href="${gmapsUrl}" target="_blank" rel="noreferrer" class="font-bold text-teal-800 hover:underline flex items-center gap-0.5" style="color:#005c55;">
-                          <span class="material-symbols-outlined text-[13px]">directions</span>
-                          <span>Navigasi Google Maps</span>
-                        </a>
+                        <div class="flex items-center gap-2">
+                          <button type="button" id="btn-pwa-sim-out-radius" class="font-bold text-rose-700 hover:underline border-0 bg-transparent cursor-pointer p-0 text-[10px]" title="Simulasi Check-in di luar radius 200m">
+                            Uji &gt;200m
+                          </button>
+                          <a href="${gmapsUrl}" target="_blank" rel="noreferrer" class="font-bold text-teal-800 hover:underline flex items-center gap-0.5" style="color:#005c55;">
+                            <span class="material-symbols-outlined text-[13px]">directions</span>
+                            <span>Navigasi</span>
+                          </a>
+                        </div>
                       </div>
                       <div
                         id="pwa-checkin-leaflet-map"
@@ -429,6 +461,56 @@
                     <span>Kunjungan</span>
                   </button>
                 </div>
+
+                <!-- Baris Aksi 2: Retur Konsinyasi & Penagihan Piutang Lapangan (Ide 4 & 5) -->
+                <div class="grid grid-cols-2 gap-1.5" style="display:grid; grid-template-columns:1fr 1fr; gap:0.35rem; margin-top:0.35rem;">
+                  <button
+                    type="button"
+                    id="btn-pwa-return-modal"
+                    class="flex items-center justify-center gap-1 py-2 rounded-lg text-[11px] font-bold cursor-pointer border-0 whitespace-nowrap"
+                    style="background:#ffe4e6; color:#9f1239; border-radius:8px; padding:0.5rem;"
+                  >
+                    <span class="material-symbols-outlined text-[15px]">assignment_return</span>
+                    <span>Retur CDOB</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-pwa-collection-modal"
+                    class="flex items-center justify-center gap-1 py-2 rounded-lg text-[11px] font-bold cursor-pointer border-0 whitespace-nowrap"
+                    style="background:${(currentOutlet.creditUsed || 0) > 0 ? '#fef3c7' : '#f1f5f9'}; color:${(currentOutlet.creditUsed || 0) > 0 ? '#92400e' : '#475569'}; border-radius:8px; padding:0.5rem;"
+                  >
+                    <span class="material-symbols-outlined text-[15px]">payments</span>
+                    <span>Tagih Piutang${(currentOutlet.creditUsed || 0) > 0 ? '!' : ''}</span>
+                  </button>
+                </div>
+
+                <!-- Smart Suggested Order Card (Ide 3) -->
+                ${(suggestedOrder && suggestedOrder.items && suggestedOrder.items.length > 0) ? `
+                  <div class="p-2.5 rounded-xl mt-2 space-y-1.5" style="background:#f0fdfa; border:1px solid #99f6e4; color:#0f766e;">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="font-bold text-[11px] flex items-center gap-1" style="color:#005c55;">
+                        <span class="material-symbols-outlined text-[15px]">auto_awesome</span>
+                        <span>Saran Order Cerdas (${suggestedOrder.items.length} SKU)</span>
+                      </div>
+                      <span class="text-[10px] font-bold font-mono" style="color:#0f766e;">${window.ArbaUtils.formatRupiah(suggestedOrder.totalEstimated)}</span>
+                    </div>
+                    <div class="text-[10px] leading-snug" style="color:#115e59;">${window.ArbaUtils.escapeHtml(suggestedOrder.summaryReason)}</div>
+                    <div class="flex flex-wrap gap-1">
+                      ${suggestedOrder.items.map(function (it) {
+                        return `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-white border border-teal-200" style="color:#0f172a;">${window.ArbaUtils.escapeHtml(it.name.split(' ').slice(0, 2).join(' '))} <b>x${it.suggestedQty}</b></span>`;
+                      }).join('')}
+                    </div>
+                    <button
+                      type="button"
+                      id="btn-pwa-apply-suggested"
+                      class="w-full py-1.5 rounded-lg text-[11px] font-bold cursor-pointer border-0 flex items-center justify-center gap-1"
+                      style="background:#005c55; color:#fff; width:100%;"
+                    >
+                      <span class="material-symbols-outlined text-[14px]">bolt</span>
+                      <span>Terapkan Saran Order ke Keranjang</span>
+                    </button>
+                  </div>
+                ` : ''}
               </div>
               ` : `
               <!-- Tab 2: Product Order Catalog -->
@@ -705,6 +787,8 @@
     bindEvents(container, currentOutlet, products, totalAmount, {
       overCredit: overCredit,
       isCheckedInHere: isCheckedInHere,
+      isGeofenceOutOfRange: isGeofenceOutOfRange,
+      suggestedOrder: suggestedOrder,
       lastOutletOrder: lastOutletOrder,
       currentRep: currentRep
     });
@@ -735,12 +819,12 @@
           attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> • Powered by <a href="https://www.geoapify.com/" target="_blank">Geoapify</a>'
         }).addTo(pMap);
 
-        // Radius Geofence 50m di sekitar titik Apotek
+        // Radius Geofence Ketat 200m di sekitar titik Apotek
         window.L.circle([pLat, pLng], {
-          color: '#005c55',
-          fillColor: '#10b981',
-          fillOpacity: 0.2,
-          radius: 45,
+          color: ctx.isGeofenceOutOfRange ? '#be123c' : '#005c55',
+          fillColor: ctx.isGeofenceOutOfRange ? '#f43f5e' : '#10b981',
+          fillOpacity: 0.16,
+          radius: 200,
           weight: 1.5
         }).addTo(pMap);
 
@@ -1034,7 +1118,7 @@
       });
     }
 
-    // 1-Tap GPS Check-in (mendukung Geolocation API asli + fallback simulasi presisi)
+    // 1-Tap GPS Check-in (mendukung Geolocation API asli + Geofence ketat 200m)
     var btnGps = container.querySelector('#btn-gps-checkin');
     if (btnGps) {
       btnGps.addEventListener('click', function () {
@@ -1045,7 +1129,12 @@
           state.gpsCheckedIn = true;
           state.gpsOutletCode = currentOutlet.code;
           state.checkinTime = now + ' WIB';
-          window.ArbaApp.showToast(`GPS Check-in: ${dist}m dari ${currentOutlet.name} (${now} WIB)`, 'pin_drop');
+          if (dist > 200) {
+            window.ArbaApp.showToast(`⚠ Peringatan Geofence: Anda berada ${dist}m (> 200m) dari ${currentOutlet.name}. Wajib isi alasan!`, 'warning');
+          } else {
+            state.geofenceReason = '';
+            window.ArbaApp.showToast(`GPS Valid: ${dist}m dari ${currentOutlet.name} (${now} WIB)`, 'pin_drop');
+          }
           renderFieldSalesPwa(container);
         };
 
@@ -1061,7 +1150,7 @@
               var realKm = window.ArbaStore.haversineKm
                 ? window.ArbaStore.haversineKm(lat, lng, targetCoords.lat, targetCoords.lng)
                 : 0.012;
-              var distMeter = realKm < 1.5 ? Math.max(4, Math.round(realKm * 1000)) : Math.min(25, Math.max(5, Math.round(pos.coords.accuracy || 12)));
+              var distMeter = Math.max(4, Math.round(realKm * 1000));
               finishCheckin(distMeter, lat.toFixed(5) + ', ' + lng.toFixed(5) + ' (GPS Perangkat)');
             },
             function () {
@@ -1072,6 +1161,64 @@
         } else {
           finishCheckin(Math.floor(8 + Math.random() * 12), targetCoords.lat.toFixed(4) + ', ' + targetCoords.lng.toFixed(4) + ' (Presisi GPS)');
         }
+      });
+    }
+
+    // Simulasi Uji Geofence >200m untuk keperluan demo & audit
+    var btnSimOutRadius = container.querySelector('#btn-pwa-sim-out-radius');
+    if (btnSimOutRadius) {
+      btnSimOutRadius.addEventListener('click', function () {
+        var now = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+        if (ctx.isGeofenceOutOfRange) {
+          state.gpsDistance = 12;
+          state.geofenceReason = '';
+          window.ArbaApp.showToast('GPS kembali ke dalam radius valid (12m)', 'pin_drop');
+        } else {
+          state.gpsCheckedIn = true;
+          state.gpsOutletCode = currentOutlet.code;
+          state.gpsDistance = 385;
+          state.checkinTime = now + ' WIB';
+          window.ArbaApp.showToast('⚠ Simulasi Luar Radius aktif (385m > 200m). Aktivitas akan di-flag di Audit Log!', 'wrong_location');
+        }
+        renderFieldSalesPwa(container);
+      });
+    }
+
+    var geoReasonInput = container.querySelector('#pwa-geofence-reason');
+    if (geoReasonInput) {
+      geoReasonInput.addEventListener('input', function (e) {
+        state.geofenceReason = e.target.value;
+      });
+    }
+
+    // Terapkan Smart Suggested Order (Ide 3)
+    var btnApplySuggested = container.querySelector('#btn-pwa-apply-suggested');
+    if (btnApplySuggested && ctx.suggestedOrder && ctx.suggestedOrder.items) {
+      btnApplySuggested.addEventListener('click', function () {
+        var nextCart = {};
+        ctx.suggestedOrder.items.forEach(function (it) {
+          nextCart[it.sku] = it.suggestedQty;
+        });
+        state.cart = nextCart;
+        state.activePwaTab = 'order';
+        window.ArbaApp.showToast('Saran Order Cerdas (' + ctx.suggestedOrder.items.length + ' SKU) diterapkan ke keranjang!', 'auto_awesome');
+        renderFieldSalesPwa(container);
+      });
+    }
+
+    // Buka Modal Retur CDOB (Ide 4)
+    var btnReturnModal = container.querySelector('#btn-pwa-return-modal');
+    if (btnReturnModal) {
+      btnReturnModal.addEventListener('click', function () {
+        openReturnModal(currentOutlet, products, ctx.currentRep);
+      });
+    }
+
+    // Buka Modal Penagihan Piutang Lapangan (Ide 5)
+    var btnCollectionModal = container.querySelector('#btn-pwa-collection-modal');
+    if (btnCollectionModal) {
+      btnCollectionModal.addEventListener('click', function () {
+        openCollectionModal(currentOutlet, ctx.currentRep);
       });
     }
 
@@ -1164,6 +1311,12 @@
           window.ArbaApp.showToast('Pilih minimal satu produk herbal untuk dipesan', 'warning');
           return;
         }
+        if (ctx.isGeofenceOutOfRange && !(state.geofenceReason || '').trim()) {
+          state.activePwaTab = 'outlet';
+          window.ArbaApp.showToast('Check-in di luar radius 200m: isi alasan lokasi terlebih dahulu!', 'wrong_location');
+          renderFieldSalesPwa(container);
+          return;
+        }
 
         state.isSubmitting = true;
         renderFieldSalesPwa(container);
@@ -1208,7 +1361,8 @@
             terms: state.selectedTerm,
             totalAmount: totalAmount,
             gpsDistance: state.gpsDistance,
-            geofenceValid: Boolean(ctx.isCheckedInHere),
+            geofenceValid: Boolean(ctx.isCheckedInHere && !ctx.isGeofenceOutOfRange),
+            geofenceReason: state.geofenceReason || '',
             notes: savedNotes,
             signatureDataUrl: savedSignature,
             signerName: currentOutlet.picName || 'Apoteker Penanggung Jawab',
@@ -1307,6 +1461,8 @@
             outletName: outlet.name,
             outcome: outcomeEl ? outcomeEl.value : 'NO_ORDER_STOCK_FULL',
             gpsDistance: dist,
+            geofenceValid: dist <= 200,
+            geofenceReason: state.geofenceReason || '',
             notes: notesEl ? notesEl.value.trim() : ''
           });
 
@@ -1443,6 +1599,318 @@
         };
       }
     }, 50);
+  }
+
+  // Modal Pengajuan Retur Konsinyasi & Barang Rusak / Near-ED (Ide 4)
+  function openReturnModal(outlet, products, salesRep) {
+    var consItems = outlet.consignmentItems || [];
+    var skuOptions = products.map(function (p) {
+      var ci = consItems.find(function (c) { return c.sku === p.sku; });
+      var labelSuffix = ci ? ` (Titipan sisa ${ci.remainingQty})` : '';
+      return `<option value="${p.sku}" data-batch="${window.ArbaUtils.escapeHtml((ci && ci.batch) || p.activeBatch)}">${window.ArbaUtils.escapeHtml(p.name)}${labelSuffix}</option>`;
+    }).join('');
+
+    var retPhotoUrl = null;
+    var retSigUrl = null;
+
+    var modalHtml = `
+      <div class="modal-dialog max-w-md" style="max-width:420px;">
+        <div class="modal-header">
+          <div class="flex items-center gap-2 text-on-surface">
+            <span class="material-symbols-outlined text-rose-600 text-[20px]">assignment_return</span>
+            <h3 class="font-bold text-sm">Ajukan Retur / Tarik Konsinyasi CDOB</h3>
+          </div>
+          <button class="icon-btn" onclick="window.ArbaApp.closeModal()">
+            <span class="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        </div>
+
+        <form id="form-pwa-return">
+          <div class="modal-body text-xs space-y-3">
+            <div class="bg-surface-container-low p-2.5 rounded-lg border border-border-subtle/60">
+              <div class="font-bold text-on-surface">${window.ArbaUtils.escapeHtml(outlet.name)}</div>
+              <div class="text-[11px] text-on-surface-variant">PIC: ${window.ArbaUtils.escapeHtml(outlet.picName)} · Sales: ${window.ArbaUtils.escapeHtml(salesRep)}</div>
+            </div>
+
+            <div class="space-y-1">
+              <label class="font-semibold text-on-surface block">Produk SKU yang Diretur</label>
+              <select id="ret-sku" class="w-full p-2 rounded-lg border border-border-subtle bg-surface text-on-surface text-xs">
+                ${skuOptions}
+              </select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div class="space-y-1">
+                <label class="font-semibold text-on-surface block">Nomor Batch</label>
+                <input id="ret-batch" type="text" value="${window.ArbaUtils.escapeHtml((consItems[0] && consItems[0].batch) || (products[0] && products[0].activeBatch) || '')}" required class="w-full p-2 rounded-lg border border-border-subtle bg-surface text-on-surface font-mono text-xs" />
+              </div>
+              <div class="space-y-1">
+                <label class="font-semibold text-on-surface block">Qty Retur (Unit)</label>
+                <input id="ret-qty" type="number" min="1" max="500" value="4" required class="w-full p-2 rounded-lg border border-border-subtle bg-surface text-on-surface font-mono font-bold text-xs" />
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <label class="font-semibold text-on-surface block">Alasan Retur CDOB</label>
+              <select id="ret-reason" class="w-full p-2 rounded-lg border border-border-subtle bg-surface text-on-surface text-xs">
+                <option value="Mendekati ED (<30 Hari)">Mendekati ED (&lt;30 Hari)</option>
+                <option value="Kemasan Rusak / Segel Bocor">Kemasan Rusak / Segel Bocor</option>
+                <option value="Tarik Konsinyasi Lambat Laku">Tarik Konsinyasi Lambat Laku</option>
+                <option value="Penarikan Batch Recall CDOB">Penarikan Batch Recall CDOB</option>
+              </select>
+            </div>
+
+            <div class="space-y-1">
+              <label class="font-semibold text-on-surface block">Catatan Kondisi Fisik</label>
+              <input id="ret-note" type="text" placeholder="Contoh: Segel luar penyok / ditarik dari rak depan..." class="w-full p-2 rounded-lg border border-border-subtle bg-surface text-on-surface text-xs" />
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-1 border-t border-border-subtle/40">
+              <div>
+                <div class="font-semibold text-on-surface">Foto Bukti Barang Retur</div>
+                <div id="ret-photo-status" class="text-[10px] text-on-surface-variant">Opsional (tersimpan lokal jika offline)</div>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <label for="ret-photo-file" class="px-2.5 py-1 rounded bg-surface-container text-on-surface text-[10px] font-semibold cursor-pointer">Upload</label>
+                <input id="ret-photo-file" type="file" accept="image/*" capture="environment" style="display:none;" />
+                <button type="button" id="btn-ret-sample-photo" class="px-2.5 py-1 rounded bg-primary text-white text-[10px] font-semibold cursor-pointer border-0">Ambil Bukti</button>
+              </div>
+            </div>
+
+            <div class="pt-1 border-t border-border-subtle/40">
+              <div class="flex items-center justify-between mb-1">
+                <span class="font-semibold text-on-surface">TTD Serah Terima Apoteker</span>
+                <button type="button" id="btn-ret-clear-sig" class="text-[10px] text-primary font-semibold bg-transparent border-0 cursor-pointer">Hapus TTD</button>
+              </div>
+              <canvas id="ret-sig-canvas" width="320" height="64" style="width:100%; height:64px; border:1px dashed #94a3b8; border-radius:8px; background:#fff; touch-action:none;"></canvas>
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline" onclick="window.ArbaApp.closeModal()">Batal</button>
+            <button type="submit" class="btn btn-primary">Kirim Retur ke QC Gudang</button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    window.ArbaApp.openModal(modalHtml);
+
+    setTimeout(function () {
+      var skuSel = document.getElementById('ret-sku');
+      var batchInp = document.getElementById('ret-batch');
+      if (skuSel && batchInp) {
+        skuSel.onchange = function () {
+          var opt = skuSel.options[skuSel.selectedIndex];
+          if (opt && opt.getAttribute('data-batch')) batchInp.value = opt.getAttribute('data-batch');
+        };
+      }
+
+      var btnSamplePhoto = document.getElementById('btn-ret-sample-photo');
+      var photoFile = document.getElementById('ret-photo-file');
+      var photoStatus = document.getElementById('ret-photo-status');
+      if (btnSamplePhoto && window.ArbaAdvanced) {
+        btnSamplePhoto.onclick = function () {
+          retPhotoUrl = window.ArbaAdvanced.generateSampleShelfPhotoDataUrl('RETUR ' + outlet.name, salesRep);
+          if (photoStatus) photoStatus.textContent = '✓ Foto bukti retur terlampir';
+        };
+      }
+      if (photoFile) {
+        photoFile.onchange = function (e) {
+          var f = e.target.files && e.target.files[0];
+          if (!f) return;
+          var r = new FileReader();
+          r.onload = function (ev) {
+            retPhotoUrl = ev.target.result;
+            if (photoStatus) photoStatus.textContent = '✓ Foto bukti retur terunggah';
+          };
+          r.readAsDataURL(f);
+        };
+      }
+
+      var canvas = document.getElementById('ret-sig-canvas');
+      if (canvas && canvas.getContext) {
+        var ctx2d = canvas.getContext('2d');
+        ctx2d.strokeStyle = '#0f172a';
+        ctx2d.lineWidth = 2;
+        ctx2d.lineCap = 'round';
+        var isDraw = false;
+        var getP = function (ev) {
+          var r = canvas.getBoundingClientRect();
+          var cx = ev.touches && ev.touches[0] ? ev.touches[0].clientX : ev.clientX;
+          var cy = ev.touches && ev.touches[0] ? ev.touches[0].clientY : ev.clientY;
+          return { x: (cx - r.left) * (canvas.width / r.width), y: (cy - r.top) * (canvas.height / r.height) };
+        };
+        canvas.onmousedown = function (ev) { isDraw = true; var p = getP(ev); ctx2d.beginPath(); ctx2d.moveTo(p.x, p.y); };
+        canvas.onmousemove = function (ev) { if (!isDraw) return; var p = getP(ev); ctx2d.lineTo(p.x, p.y); ctx2d.stroke(); };
+        canvas.onmouseup = function () { if (isDraw) { isDraw = false; retSigUrl = canvas.toDataURL('image/png'); } };
+        canvas.addEventListener('touchstart', function (ev) { isDraw = true; var p = getP(ev); ctx2d.beginPath(); ctx2d.moveTo(p.x, p.y); }, { passive: true });
+        canvas.addEventListener('touchmove', function (ev) { if (!isDraw) return; if (ev.cancelable) ev.preventDefault(); var p = getP(ev); ctx2d.lineTo(p.x, p.y); ctx2d.stroke(); }, { passive: false });
+        canvas.addEventListener('touchend', function () { if (isDraw) { isDraw = false; retSigUrl = canvas.toDataURL('image/png'); } });
+        var btnClr = document.getElementById('btn-ret-clear-sig');
+        if (btnClr) btnClr.onclick = function () { ctx2d.clearRect(0, 0, canvas.width, canvas.height); retSigUrl = null; };
+      }
+
+      var form = document.getElementById('form-pwa-return');
+      if (form) {
+        form.onsubmit = function (e) {
+          e.preventDefault();
+          window.ArbaStore.submitProductReturn({
+            outletId: outlet.id || outlet.code,
+            sku: document.getElementById('ret-sku').value,
+            batch: document.getElementById('ret-batch').value.trim(),
+            qty: Number(document.getElementById('ret-qty').value) || 1,
+            reason: document.getElementById('ret-reason').value,
+            conditionNote: document.getElementById('ret-note').value.trim(),
+            signatureDataUrl: retSigUrl,
+            photoDataUrl: retPhotoUrl,
+            salesRep: salesRep
+          });
+          window.ArbaApp.closeModal();
+          var mc = document.getElementById('main-view-container');
+          if (mc) renderFieldSalesPwa(mc);
+        };
+      }
+    }, 30);
+  }
+
+  // Modal Input Penagihan / Pelunasan Piutang Lapangan (Ide 5)
+  function openCollectionModal(outlet, salesRep) {
+    var outstanding = Number(outlet.creditUsed) || 0;
+    var defaultPay = outstanding > 0 ? outstanding : 1000000;
+    var proofUrl = null;
+
+    var modalHtml = `
+      <div class="modal-dialog max-w-md" style="max-width:420px;">
+        <div class="modal-header">
+          <div class="flex items-center gap-2 text-on-surface">
+            <span class="material-symbols-outlined text-amber-600 text-[20px]">payments</span>
+            <h3 class="font-bold text-sm">Input Pelunasan / Cicilan Piutang</h3>
+          </div>
+          <button class="icon-btn" onclick="window.ArbaApp.closeModal()">
+            <span class="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        </div>
+
+        <form id="form-pwa-collection">
+          <div class="modal-body text-xs space-y-3">
+            <div class="bg-surface-container-low p-3 rounded-lg border border-border-subtle/60 space-y-1">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-on-surface">${window.ArbaUtils.escapeHtml(outlet.name)}</span>
+                <span class="badge ${outlet.creditStatus === 'Overdue' ? 'badge-danger' : (outlet.creditStatus === 'Perhatian' ? 'badge-warning' : 'badge-success')}">${window.ArbaUtils.escapeHtml(outlet.creditStatus)}</span>
+              </div>
+              <div class="flex items-center justify-between text-[11px] text-on-surface-variant">
+                <span>Sisa Piutang Berjalan:</span>
+                <b class="font-mono text-sm ${outstanding > 0 ? 'text-rose-600' : 'text-emerald-700'}">${window.ArbaUtils.formatRupiah(outstanding)}</b>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between">
+                <label class="font-semibold text-on-surface">Nominal Pembayaran (Rp)</label>
+                ${outstanding > 0 ? `
+                  <div class="flex items-center gap-1">
+                    <button type="button" class="btn-col-pct px-2 py-0.5 rounded bg-surface-container text-[10px] font-bold cursor-pointer border-0" data-amt="${Math.round(outstanding * 0.5)}">50%</button>
+                    <button type="button" class="btn-col-pct px-2 py-0.5 rounded bg-primary text-white text-[10px] font-bold cursor-pointer border-0" data-amt="${outstanding}">Lunas 100%</button>
+                  </div>
+                ` : ''}
+              </div>
+              <input id="col-amount" type="number" min="10000" step="1000" value="${defaultPay}" required class="w-full p-2.5 rounded-lg border border-border-subtle bg-surface text-on-surface font-mono font-bold text-sm" />
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div class="space-y-1">
+                <label class="font-semibold text-on-surface block">Metode Bayar</label>
+                <select id="col-method" class="w-full p-2 rounded-lg border border-border-subtle bg-surface text-on-surface text-xs">
+                  <option value="Transfer Bank">Transfer Bank</option>
+                  <option value="Tunai">Tunai (Cash Sales)</option>
+                  <option value="QRIS">QRIS CV Arba'in</option>
+                </select>
+              </div>
+              <div class="space-y-1">
+                <label class="font-semibold text-on-surface block">No. Referensi / Struk</label>
+                <input id="col-ref" type="text" value="PAY-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}" class="w-full p-2 rounded-lg border border-border-subtle bg-surface text-on-surface font-mono text-xs" />
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <label class="font-semibold text-on-surface block">Catatan Penagihan</label>
+              <input id="col-notes" type="text" placeholder="Contoh: Diterima oleh bagian keuangan apotek..." class="w-full p-2 rounded-lg border border-border-subtle bg-surface text-on-surface text-xs" />
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-1 border-t border-border-subtle/40">
+              <div>
+                <div class="font-semibold text-on-surface">Bukti Transfer / Kuitansi</div>
+                <div id="col-photo-status" class="text-[10px] text-on-surface-variant">Opsional — langsung kurangi piutang &amp; buka blokir kredit</div>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <label for="col-proof-file" class="px-2.5 py-1 rounded bg-surface-container text-on-surface text-[10px] font-semibold cursor-pointer">Upload</label>
+                <input id="col-proof-file" type="file" accept="image/*" capture="environment" style="display:none;" />
+                <button type="button" id="btn-col-sample-proof" class="px-2.5 py-1 rounded bg-primary text-white text-[10px] font-semibold cursor-pointer border-0">Foto Bukti</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline" onclick="window.ArbaApp.closeModal()">Batal</button>
+            <button type="submit" class="btn btn-primary">Simpan Pelunasan Piutang</button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    window.ArbaApp.openModal(modalHtml);
+
+    setTimeout(function () {
+      var amtInp = document.getElementById('col-amount');
+      document.querySelectorAll('.btn-col-pct').forEach(function (btn) {
+        btn.onclick = function () {
+          if (amtInp) amtInp.value = btn.getAttribute('data-amt');
+        };
+      });
+
+      var btnSample = document.getElementById('btn-col-sample-proof');
+      var fileInp = document.getElementById('col-proof-file');
+      var statusEl = document.getElementById('col-photo-status');
+      if (btnSample && window.ArbaAdvanced) {
+        btnSample.onclick = function () {
+          proofUrl = window.ArbaAdvanced.generateSampleShelfPhotoDataUrl('BUKTI BAYAR ' + outlet.name, salesRep);
+          if (statusEl) statusEl.textContent = '✓ Foto bukti bayar terlampir';
+        };
+      }
+      if (fileInp) {
+        fileInp.onchange = function (e) {
+          var f = e.target.files && e.target.files[0];
+          if (!f) return;
+          var r = new FileReader();
+          r.onload = function (ev) {
+            proofUrl = ev.target.result;
+            if (statusEl) statusEl.textContent = '✓ Bukti bayar berhasil diunggah';
+          };
+          r.readAsDataURL(f);
+        };
+      }
+
+      var form = document.getElementById('form-pwa-collection');
+      if (form) {
+        form.onsubmit = function (e) {
+          e.preventDefault();
+          window.ArbaStore.recordDebtCollection({
+            outletId: outlet.id || outlet.code,
+            amount: Number(document.getElementById('col-amount').value) || 0,
+            method: document.getElementById('col-method').value,
+            referenceNo: document.getElementById('col-ref').value.trim(),
+            notes: document.getElementById('col-notes').value.trim(),
+            proofPhotoDataUrl: proofUrl,
+            salesRep: salesRep,
+            gpsDistance: state.gpsDistance
+          });
+          window.ArbaApp.closeModal();
+          var mc = document.getElementById('main-view-container');
+          if (mc) renderFieldSalesPwa(mc);
+        };
+      }
+    }, 30);
   }
 
   window.ArbaViews.renderFieldSalesPwa = renderFieldSalesPwa;

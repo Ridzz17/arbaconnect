@@ -1470,6 +1470,86 @@ window.ArbaData = (function() {
     return copy;
   });
 
+  // Seed awal Retur Konsinyasi, Credit Note & Karantina CDOB
+  const returns = [
+    {
+      id: 'RMA-2026-019',
+      clientUuid: 'rma-init-019',
+      outletId: 'AP-KRA-023',
+      outletName: 'Apotek K-24 Karanganyar',
+      salesRep: 'Agus Hermawan',
+      sku: 'SKU-ARB-EVO250',
+      productName: 'Minyak Zaitun Extra Virgin 250ml',
+      batch: 'BATCH-2024-009',
+      expiry: '18 hari lagi',
+      qty: 6,
+      unitPrice: 50000,
+      creditNoteAmount: 300000,
+      reason: 'Mendekati ED (<30 Hari)',
+      conditionNote: 'Kemasan utuh, ditarik dari rak apotek untuk pengamanan FEFO CDOB.',
+      signerName: 'apt. Doni Prasetyo',
+      status: 'PENDING_QC',
+      creditNoteNo: null,
+      bapNo: null,
+      createdAt: 'Hari ini • 09:20 WIB',
+      createdTimestamp: Date.now() - 2 * 3600 * 1000
+    },
+    {
+      id: 'RMA-2026-018',
+      clientUuid: 'rma-init-018',
+      outletId: 'AP-SRG-019',
+      outletName: 'Apotek Asri Sragen',
+      salesRep: 'Agus Hermawan',
+      sku: 'SKU-ARB-HBT100',
+      productName: 'Habbatussauda Oil Softgel 100s',
+      batch: 'BATCH-2025-084',
+      expiry: '2 Bulan lagi',
+      qty: 4,
+      unitPrice: 95000,
+      creditNoteAmount: 380000,
+      reason: 'Kemasan Rusak / Segel Bocor',
+      conditionNote: 'Segel luar penyok saat display etalase; sudah diverifikasi masuk Ruang Karantina CDOB.',
+      signerName: 'apt. Hendra Kusuma',
+      status: 'QUARANTINED_CREDIT_NOTE',
+      creditNoteNo: 'CN-2026-0041',
+      bapNo: null,
+      verifiedBy: 'Slamet Riadi',
+      verifiedAt: 'Kemarin • 16:10 WIB',
+      createdAt: 'Kemarin • 14:05 WIB',
+      createdTimestamp: Date.now() - 26 * 3600 * 1000
+    }
+  ];
+
+  // Seed awal Penagihan Piutang Lapangan (AR Collection)
+  const collections = [
+    {
+      id: 'COL-2026-011',
+      clientUuid: 'col-init-011',
+      outletId: 'AP-SLO-001',
+      outletName: 'Apotek Kimia Farma Slamet Riyadi',
+      salesRep: 'Budi Santoso',
+      amount: 2500000,
+      method: 'Transfer Bank',
+      referenceNo: 'TRF-BCA-882104',
+      notes: 'Pelunasan sebagian faktur Net 30',
+      collectedAt: 'Kemarin • 15:30 WIB',
+      collectedTimestamp: Date.now() - 24 * 3600 * 1000
+    },
+    {
+      id: 'COL-2026-010',
+      clientUuid: 'col-init-010',
+      outletId: 'AP-KRA-023',
+      outletName: 'Apotek K-24 Karanganyar',
+      salesRep: 'Agus Hermawan',
+      amount: 1500000,
+      method: 'QRIS',
+      referenceNo: 'QRIS-ARB-99102',
+      notes: 'Cicilan piutang faktur #INV-2026-03-882',
+      collectedAt: '2 Hari lalu • 11:15 WIB',
+      collectedTimestamp: Date.now() - 48 * 3600 * 1000
+    }
+  ];
+
   return {
     users,
     hashCredential,
@@ -1477,6 +1557,8 @@ window.ArbaData = (function() {
     ledger,
     outlets,
     orders,
+    returns,
+    collections,
     supplierPOs,
     salesVisits,
     driverManifests,

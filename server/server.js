@@ -945,6 +945,40 @@ function initRelationalSchema() {
       checksum_hash   TEXT NOT NULL,
       created_at      TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    -- 15. Tabel Siklus Retur Konsinyasi, Credit Note & Pemusnahan CDOB (BAP)
+    CREATE TABLE IF NOT EXISTS product_returns (
+      id                  TEXT PRIMARY KEY,
+      client_uuid         TEXT UNIQUE NOT NULL,
+      outlet_id           TEXT NOT NULL,
+      outlet_name         TEXT,
+      sales_nama          TEXT,
+      product_sku         TEXT NOT NULL,
+      product_name        TEXT,
+      no_batch            TEXT NOT NULL,
+      qty                 INTEGER NOT NULL,
+      reason              TEXT NOT NULL,
+      credit_note_no      TEXT,
+      credit_note_amount  INTEGER NOT NULL DEFAULT 0,
+      bap_no              TEXT,
+      status              TEXT NOT NULL,
+      verified_by         TEXT,
+      created_at          TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- 16. Tabel Penagihan Piutang Lapangan (AR Collection)
+    CREATE TABLE IF NOT EXISTS debt_collections (
+      id              TEXT PRIMARY KEY,
+      client_uuid     TEXT UNIQUE NOT NULL,
+      outlet_id       TEXT NOT NULL,
+      outlet_name     TEXT,
+      sales_nama      TEXT,
+      amount          INTEGER NOT NULL,
+      method          TEXT NOT NULL,
+      reference_no    TEXT,
+      notes           TEXT,
+      collected_at    TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 }
 
@@ -1177,6 +1211,56 @@ function syncStateToRelationalTables(state) {
       al.isoTime || al.timestamp || new Date().toISOString()
     );
   });
+
+  // 15. Product Returns & 16. Debt Collections
+  db.exec('DELETE FROM product_returns;');
+  const insRet = db.prepare(`
+    INSERT OR REPLACE INTO product_returns (
+      id, client_uuid, outlet_id, outlet_name, sales_nama, product_sku, product_name,
+      no_batch, qty, reason, credit_note_no, credit_note_amount, bap_no, status, verified_by, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  (state.returns || []).forEach((r) => {
+    insRet.run(
+      r.id,
+      r.clientUuid || r.id,
+      r.outletId || '',
+      r.outletName || '',
+      r.salesRep || '',
+      r.sku || '',
+      r.productName || '',
+      r.batch || '-',
+      Number(r.qty) || 1,
+      r.reason || 'Retur CDOB',
+      r.creditNoteNo || null,
+      Number(r.creditNoteAmount) || 0,
+      r.bapNo || null,
+      r.status || 'PENDING_QC',
+      r.verifiedBy || null,
+      r.createdAt || new Date().toISOString()
+    );
+  });
+
+  db.exec('DELETE FROM debt_collections;');
+  const insCol = db.prepare(`
+    INSERT OR REPLACE INTO debt_collections (
+      id, client_uuid, outlet_id, outlet_name, sales_nama, amount, method, reference_no, notes, collected_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  (state.collections || []).forEach((c) => {
+    insCol.run(
+      c.id,
+      c.clientUuid || c.id,
+      c.outletId || '',
+      c.outletName || '',
+      c.salesRep || '',
+      Number(c.amount) || 0,
+      c.method || 'Transfer Bank',
+      c.referenceNo || '',
+      c.notes || '',
+      c.collectedAt || new Date().toISOString()
+    );
+  });
 }
 
 function buildInitialAuditLogs(master) {
@@ -1285,6 +1369,14 @@ function getCentralState() {
       parsed.auditLogs = buildInitialAuditLogs(master);
       needsSave = true;
     }
+    if (!Array.isArray(parsed.returns)) {
+      parsed.returns = master.returns || [];
+      needsSave = true;
+    }
+    if (!Array.isArray(parsed.collections)) {
+      parsed.collections = master.collections || [];
+      needsSave = true;
+    }
     if (!parsed.stateVersion) {
       parsed.stateVersion = 1;
       needsSave = true;
@@ -1300,6 +1392,8 @@ function getCentralState() {
     auditLogs: buildInitialAuditLogs(master),
     outlets: master.outlets,
     orders: master.orders,
+    returns: master.returns || [],
+    collections: master.collections || [],
     supplierPOs: master.supplierPOs,
     salesVisits: master.salesVisits,
     driverManifests: master.driverManifests,
@@ -1692,6 +1786,21 @@ function applyMutationOnCentralState(state, mutation, callerUser) {
             : `Order ${it.quantity} unit ke ${orderCopy.outletName} (${orderCopy.terms}) • Sync: ${orderCopy.syncStatus}`
         });
       });
+      // Cek Geofence ketat (> 200m)
+      const gpsDistVal = orderCopy.gpsDistance !== undefined && orderCopy.gpsDistance !== null ? Number(orderCopy.gpsDistance) : null;
+      if (gpsDistVal !== null && gpsDistVal > 200) {
+        orderCopy.geofenceValid = false;
+        recordServerAuditLog(state, {
+          action: 'GEOFENCE_ALERT',
+          actor: orderCopy.salesRep || (callerUser && callerUser.name) || 'Sales Lapangan',
+          actorRole: `Field Sales ${orderCopy.salesRepId || ''}`.trim(),
+          outletId: orderCopy.outletId,
+          outletName: orderCopy.outletName,
+          docRef: orderCopy.clientUuid || orderCopy.id,
+          details: `Order dibuat di luar radius geofence 200m (${gpsDistVal}m). Alasan: ${orderCopy.geofenceReason || '-'}`
+        });
+      }
+
       if (p.visitLog && !state.visitLogs.some((v) => v.id === p.visitLog.id)) {
         const vlogCopy = Object.assign({}, p.visitLog);
         if (callerUser && callerUser.role === 'field-sales') {
@@ -1717,14 +1826,16 @@ function applyMutationOnCentralState(state, mutation, callerUser) {
         (state.salesVisits || []).forEach((v) => {
           if (v.outletId === vlog.outletId && v.status === 'TERJADWAL') v.status = 'SELESAI';
         });
+        const distNum = vlog.gpsDistance !== undefined && vlog.gpsDistance !== null ? Number(vlog.gpsDistance) : 0;
+        const isOutRadius = vlog.geofenceValid === false || distNum > 200;
         recordServerAuditLog(state, {
-          action: 'VISIT_LOGGED',
+          action: isOutRadius ? 'GEOFENCE_ALERT' : 'VISIT_LOGGED',
           actor: vlog.salesRep || (callerUser && callerUser.name) || 'Sales Lapangan',
           actorRole: 'Field Sales',
           outletId: vlog.outletId,
           outletName: vlog.outletName || (outlet ? outlet.name : vlog.outletId),
           docRef: vlog.id,
-          details: `Check-in GPS (${vlog.gpsDistance || 0}m) • Hasil: ${vlog.outcome}${vlog.notes ? ' — ' + vlog.notes : ''}`
+          details: `${isOutRadius ? '⚠ DI LUAR RADIUS 200m: ' : ''}Check-in GPS (${distNum}m) • Hasil: ${vlog.outcome}${vlog.notes ? ' — ' + vlog.notes : ''}`
         });
       }
       break;
@@ -2383,6 +2494,222 @@ function applyMutationOnCentralState(state, mutation, callerUser) {
       }
       break;
     }
+
+    case 'SUBMIT_RETURN': {
+      const incoming = p.returnRecord;
+      if (!incoming) break;
+      if (!Array.isArray(state.returns)) state.returns = [];
+      if (state.returns.some((r) => r.id === incoming.id || r.clientUuid === incoming.clientUuid)) break;
+
+      const retCopy = JSON.parse(JSON.stringify(incoming));
+      if (callerUser && callerUser.role === 'field-sales') {
+        retCopy.salesRep = callerUser.salesRepName || callerUser.name || retCopy.salesRep;
+      }
+      const prod = findProduct(state, retCopy.sku, retCopy.productName);
+      const outlet = findOutlet(state, retCopy.outletId);
+      const safeQty = Math.max(1, Math.min(10000, Math.floor(Number(retCopy.qty) || 1)));
+      retCopy.qty = safeQty;
+      retCopy.unitPrice = prod ? Number(prod.unitPrice) : Math.max(0, Math.floor(Number(retCopy.unitPrice) || 0));
+      retCopy.creditNoteAmount = safeQty * retCopy.unitPrice;
+      retCopy.status = 'PENDING_QC';
+
+      const safeDataUrlRe = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i;
+      if (retCopy.signatureDataUrl && (typeof retCopy.signatureDataUrl !== 'string' || retCopy.signatureDataUrl.length > 512 * 1024 || !safeDataUrlRe.test(retCopy.signatureDataUrl))) {
+        delete retCopy.signatureDataUrl;
+      }
+      if (retCopy.photoDataUrl && (typeof retCopy.photoDataUrl !== 'string' || retCopy.photoDataUrl.length > 1024 * 1024 || !safeDataUrlRe.test(retCopy.photoDataUrl))) {
+        delete retCopy.photoDataUrl;
+      }
+
+      state.returns = [retCopy, ...state.returns];
+      recordServerAuditLog(state, {
+        action: 'RETURN_REQUESTED',
+        actor: retCopy.salesRep || (callerUser && callerUser.name) || 'Sales Lapangan',
+        actorRole: 'Field Sales',
+        outletId: outlet ? outlet.id : retCopy.outletId,
+        outletName: outlet ? outlet.name : retCopy.outletName,
+        sku: prod ? prod.sku : retCopy.sku,
+        productName: prod ? prod.name : retCopy.productName,
+        batch: retCopy.batch,
+        qty: safeQty,
+        docRef: retCopy.id,
+        details: `Pengajuan retur ${safeQty} unit (${retCopy.reason}) senilai Rp ${retCopy.creditNoteAmount.toLocaleString('id-ID')}`
+      });
+      break;
+    }
+
+    case 'VERIFY_RETURN': {
+      if (!Array.isArray(state.returns)) break;
+      const ret = state.returns.find((r) => r.id === p.returnId || r.clientUuid === p.returnId);
+      if (!ret || ret.status !== 'PENDING_QC') break;
+
+      const isRestockGood = p.resolution === 'RESTOCK_GOOD';
+      const verifier = (callerUser && callerUser.name) || p.verifier || 'Admin Gudang';
+      const creditNoteNo = p.creditNoteNo || `CN-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+      ret.status = isRestockGood ? 'RESTOCKED_GOOD' : 'QUARANTINED_CREDIT_NOTE';
+      ret.creditNoteNo = creditNoteNo;
+      ret.verifiedBy = verifier;
+      ret.verifiedAt = nowStamp();
+
+      const prod = findProduct(state, ret.sku, ret.productName);
+      let finalSaleableStock = prod ? prod.stock : 0;
+      if (prod) {
+        if (isRestockGood) {
+          prod.stock = (prod.stock || 0) + ret.qty;
+          prod.status = computeProductStatus(prod);
+          finalSaleableStock = prod.stock;
+        } else {
+          prod.quarantinedReturnQty = (prod.quarantinedReturnQty || 0) + ret.qty;
+        }
+      }
+
+      const outlet = findOutlet(state, ret.outletId);
+      if (outlet) {
+        outlet.creditUsed = Math.max(0, (outlet.creditUsed || 0) - (ret.creditNoteAmount || 0));
+        outlet.creditRemaining = Math.max(0, (outlet.creditLimit || 0) - outlet.creditUsed);
+        const ratio = outlet.creditLimit ? outlet.creditUsed / outlet.creditLimit : 0;
+        if (outlet.creditStatus !== 'Overdue' || outlet.creditUsed === 0) {
+          outlet.creditStatus = ratio >= 0.9 ? 'Perhatian' : 'Lancar';
+        }
+        if (Array.isArray(outlet.consignmentItems)) {
+          const ci = outlet.consignmentItems.find((c) => c.sku === ret.sku);
+          if (ci) {
+            ci.remainingQty = Math.max(0, (ci.remainingQty || 0) - ret.qty);
+            ci.consignedQty = (ci.soldQty || 0) + ci.remainingQty;
+          }
+          outlet.consignmentTotalUnits = outlet.consignmentItems.reduce((s, c) => s + (c.remainingQty || 0), 0);
+        }
+      }
+
+      if (p.ledgerEntry && !state.ledger.some((l) => l.id === p.ledgerEntry.id)) {
+        state.ledger = [p.ledgerEntry, ...state.ledger];
+      } else {
+        state.ledger = [{
+          id: `LEDG-${Math.floor(10000 + Math.random() * 90000)}`,
+          timestamp: nowStamp(),
+          docRef: `${ret.id} / ${creditNoteNo}`,
+          skuName: ret.productName,
+          skuCode: ret.sku,
+          batch: ret.batch,
+          type: 'RETUR',
+          quantity: isRestockGood ? ret.qty : 0,
+          finalStock: finalSaleableStock,
+          operator: verifier,
+          operatorRole: isRestockGood ? 'QC Return → Layak Jual' : `KARANTINA CDOB (${ret.qty} unit dikunci)`,
+          hash: pseudoHash(`${ret.id}|${creditNoteNo}|${ret.sku}`)
+        }, ...state.ledger];
+      }
+
+      recordServerAuditLog(state, {
+        action: 'RETURN_VERIFIED_CREDIT_NOTE',
+        actor: verifier,
+        actorRole: (callerUser && callerUser.title) || 'Admin Gudang',
+        outletId: ret.outletId,
+        outletName: ret.outletName,
+        sku: ret.sku,
+        productName: ret.productName,
+        batch: ret.batch,
+        qty: ret.qty,
+        docRef: creditNoteNo,
+        details: `${isRestockGood ? 'Dikembalikan ke stok layak jual' : 'Masuk KARANTINA CDOB (terkunci)'} + Credit Note ${creditNoteNo} sebesar Rp ${(ret.creditNoteAmount || 0).toLocaleString('id-ID')}`
+      });
+      break;
+    }
+
+    case 'DESTROY_RETURN_BAP': {
+      if (!Array.isArray(state.returns)) break;
+      const ret = state.returns.find((r) => r.id === p.returnId || r.clientUuid === p.returnId);
+      if (!ret) break;
+
+      const actorName = (callerUser && callerUser.name) || p.destroyedBy || 'Slamet Riadi';
+      const bapNo = p.bapNo || ret.bapNo || `BAP-CDOB-${new Date().getFullYear()}-${String(Math.floor(100 + Math.random() * 900))}`;
+      ret.status = 'DESTROYED_BAP';
+      ret.bapNo = bapNo;
+      ret.destroyedAt = nowStamp();
+      ret.destroyedBy = actorName;
+      ret.destructionMethod = p.method || 'Insinerasi / Penghancuran Kemasan & Pengenceran Cairan (SOP CDOB Bab VIII)';
+      ret.witnessName = p.witnessName || 'apt. Dewi Lestari, S.Farm (QA / Saksi)';
+      ret.bapNotes = p.bapNotes || 'Barang karantina telah dimusnahkan sesuai SOP CDOB BPOM.';
+
+      const prod = findProduct(state, ret.sku, ret.productName);
+      if (prod && prod.quarantinedReturnQty) {
+        prod.quarantinedReturnQty = Math.max(0, prod.quarantinedReturnQty - ret.qty);
+      }
+
+      recordServerAuditLog(state, {
+        action: 'CDOB_DESTRUCTION_BAP',
+        actor: actorName,
+        actorRole: (callerUser && callerUser.title) || 'QA & Gudang',
+        outletId: ret.outletId,
+        outletName: ret.outletName,
+        sku: ret.sku,
+        productName: ret.productName,
+        batch: ret.batch,
+        qty: ret.qty,
+        docRef: bapNo,
+        details: `Berita Acara Pemusnahan ${bapNo} untuk ${ret.qty} unit (${ret.destructionMethod}). Saksi: ${ret.witnessName}`
+      });
+      break;
+    }
+
+    case 'RECORD_COLLECTION': {
+      const incoming = p.collection;
+      if (!incoming) break;
+      if (!Array.isArray(state.collections)) state.collections = [];
+      if (state.collections.some((c) => c.id === incoming.id || c.clientUuid === incoming.clientUuid)) break;
+
+      const colCopy = JSON.parse(JSON.stringify(incoming));
+      const payAmount = Math.max(0, Math.floor(Number(colCopy.amount) || 0));
+      if (payAmount <= 0) break;
+
+      if (callerUser && callerUser.role === 'field-sales') {
+        colCopy.salesRep = callerUser.salesRepName || callerUser.name || colCopy.salesRep;
+      }
+
+      const safeDataUrlRe = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i;
+      if (colCopy.proofPhotoDataUrl && (typeof colCopy.proofPhotoDataUrl !== 'string' || colCopy.proofPhotoDataUrl.length > 1024 * 1024 || !safeDataUrlRe.test(colCopy.proofPhotoDataUrl))) {
+        delete colCopy.proofPhotoDataUrl;
+      }
+
+      const outlet = findOutlet(state, colCopy.outletId);
+      let prevStatus = 'Lancar';
+      if (outlet) {
+        prevStatus = outlet.creditStatus;
+        outlet.creditUsed = Math.max(0, (outlet.creditUsed || 0) - payAmount);
+        outlet.creditRemaining = Math.max(0, (outlet.creditLimit || 0) - outlet.creditUsed);
+        const ratio = outlet.creditLimit ? outlet.creditUsed / outlet.creditLimit : 0;
+        if (outlet.creditUsed === 0 || (outlet.creditStatus === 'Overdue' && ratio < 0.75) || ratio < 0.85) {
+          outlet.creditStatus = 'Lancar';
+        } else if (outlet.creditStatus !== 'Overdue') {
+          outlet.creditStatus = 'Perhatian';
+        }
+      }
+
+      const activeLoad = (state.salesLoadings || []).find((l) => l.salesRep === colCopy.salesRep);
+      if (activeLoad) {
+        activeLoad.cashCollected = (activeLoad.cashCollected || 0) + payAmount;
+      }
+
+      state.collections = [colCopy, ...state.collections];
+      recordServerAuditLog(state, {
+        action: 'DEBT_COLLECTION',
+        actor: colCopy.salesRep || (callerUser && callerUser.name) || 'Sales Lapangan',
+        actorRole: (callerUser && callerUser.title) || 'Field Sales / Finance',
+        outletId: outlet ? outlet.id : colCopy.outletId,
+        outletName: outlet ? outlet.name : colCopy.outletName,
+        docRef: colCopy.id,
+        details: `Pelunasan piutang Rp ${payAmount.toLocaleString('id-ID')} via ${colCopy.method} (Ref: ${colCopy.referenceNo || '-'}). Status kredit: ${prevStatus} → ${outlet ? outlet.creditStatus : '-'}`
+      });
+
+      if (p.visitLog && !state.visitLogs.some((v) => v.id === p.visitLog.id)) {
+        const vlogCopy = Object.assign({}, p.visitLog);
+        if (callerUser && callerUser.role === 'field-sales') {
+          vlogCopy.salesRep = callerUser.salesRepName || callerUser.name || vlogCopy.salesRep;
+        }
+        state.visitLogs = [vlogCopy, ...state.visitLogs];
+      }
+      break;
+    }
   }
 }
 
@@ -2524,23 +2851,26 @@ const ROLE_ALLOWED_MUTATIONS = {
     'CREATE_SUPPLIER_PO', 'SCHEDULE_VISIT', 'MARK_DELIVERED', 'ADD_OUTLET',
     'RECORD_WAREHOUSE_LOAD', 'RECONCILE_LOADING', 'IMPORT_OUTLETS', 'IMPORT_PRODUCTS',
     'REBALANCE_CONSIGNMENT', 'BATCH_REBALANCE_CONSIGNMENT', 'RESOLVE_EXPIRY_ALARM',
-    'UPDATE_OUTLET_CREDIT_POLICY', 'UPDATE_USER', 'CHANGE_USER_PASSWORD'
+    'UPDATE_OUTLET_CREDIT_POLICY', 'SUBMIT_RETURN', 'VERIFY_RETURN', 'DESTROY_RETURN_BAP', 'RECORD_COLLECTION',
+    'UPDATE_USER', 'CHANGE_USER_PASSWORD'
   ]),
   'inventory': new Set([
     'ADD_INBOUND_BATCH', 'ADJUST_STOCK', 'QUARANTINE_BATCH', 'SUBSTITUTE_BATCH', 'ADJUST_ORDER_QTY',
     'CREATE_SUPPLIER_PO', 'RECORD_WAREHOUSE_LOAD', 'RECONCILE_LOADING', 'IMPORT_PRODUCTS',
     'APPROVE_ORDER', 'APPROVE_EXPIRY_OVERRIDE', 'BATCH_APPROVE_ORDERS', 'MARK_DELIVERED', 'REBALANCE_CONSIGNMENT',
-    'BATCH_REBALANCE_CONSIGNMENT', 'RESOLVE_EXPIRY_ALARM', 'UPDATE_USER', 'CHANGE_USER_PASSWORD'
+    'BATCH_REBALANCE_CONSIGNMENT', 'RESOLVE_EXPIRY_ALARM', 'SUBMIT_RETURN', 'VERIFY_RETURN', 'DESTROY_RETURN_BAP',
+    'UPDATE_USER', 'CHANGE_USER_PASSWORD'
   ]),
   'sales-ops': new Set([
     'APPROVE_ORDER', 'APPROVE_EXPIRY_OVERRIDE', 'BATCH_APPROVE_ORDERS', 'REJECT_ORDER', 'SUBSTITUTE_BATCH',
     'ADJUST_ORDER_QTY', 'MARK_DELIVERED', 'ADD_OUTLET', 'SCHEDULE_VISIT',
     'IMPORT_OUTLETS', 'UPDATE_OUTLET_CREDIT_POLICY', 'REBALANCE_CONSIGNMENT',
     'BATCH_REBALANCE_CONSIGNMENT', 'RESOLVE_EXPIRY_ALARM', 'SUBMIT_ORDER', 'LOG_VISIT',
+    'SUBMIT_RETURN', 'VERIFY_RETURN', 'RECORD_COLLECTION',
     'UPDATE_USER', 'CHANGE_USER_PASSWORD'
   ]),
   'field-sales': new Set([
-    'SUBMIT_ORDER', 'LOG_VISIT', 'SCHEDULE_VISIT', 'UPDATE_USER', 'CHANGE_USER_PASSWORD'
+    'SUBMIT_ORDER', 'LOG_VISIT', 'SCHEDULE_VISIT', 'SUBMIT_RETURN', 'RECORD_COLLECTION', 'UPDATE_USER', 'CHANGE_USER_PASSWORD'
   ])
 };
 
@@ -3640,6 +3970,7 @@ module.exports = {
   getCentralState,
   saveCentralState,
   applyMutationOnCentralState,
+  isMutationAllowedForUser,
   hashCredential,
   issueSessionToken,
   verifySessionToken,

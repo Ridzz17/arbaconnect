@@ -240,10 +240,58 @@
                 <span class="material-symbols-outlined text-[14px]">warning</span>
                 ${outlets.filter(function (o) { return o.creditStatus === 'Overdue'; }).length} Overdue
               </span>
-              <span class="text-on-surface-variant font-code-table font-mono">${outlets.filter(function (o) { return o.creditStatus === 'Warning'; }).length} Warning</span>
+              <span class="text-on-surface-variant font-code-table font-mono">${outlets.filter(function (o) { return o.creditStatus === 'Warning' || o.creditStatus === 'Perhatian'; }).length} Perhatian</span>
             </div>
           </div>
         </div>
+
+        <!-- AR Aging & Penagihan Piutang Cepat (Ide 5) -->
+        ${(function () {
+          var aging = window.ArbaStore.getArAgingReport ? window.ArbaStore.getArAgingReport() : null;
+          if (!aging || aging.rows.length === 0) return '';
+          return `
+            <div class="bg-surface-container-lowest p-4 rounded-xl border border-border-subtle/60 flex flex-col gap-3">
+              <div class="flex flex-col md:flex-row md:items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-amber-600 text-[20px]">account_balance_wallet</span>
+                  <div>
+                    <h2 class="text-sm font-bold text-on-surface">Umur Piutang (AR Aging) &amp; Penagihan Lapangan</h2>
+                    <p class="text-[11px] text-on-surface-variant">Total Piutang Berjalan: <b class="text-on-surface">${window.ArbaUtils.formatRupiah(aging.totalReceivables)}</b> · ${aging.overdueOutletsCount} outlet overdue terkunci</p>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2 flex-wrap text-[11px]">
+                  <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 font-bold border border-emerald-200/70">0–30 hr: ${window.ArbaUtils.formatRupiah(aging.d0_30)}</span>
+                  <span class="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 font-bold border border-amber-200/70">31–60 hr: ${window.ArbaUtils.formatRupiah(aging.d31_60)}</span>
+                  <span class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-800 font-bold border border-rose-200/70">&gt;60 hr: ${window.ArbaUtils.formatRupiah(aging.d60_plus)}</span>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                ${aging.rows.slice(0, 6).map(function (row) {
+                  var isOver = row.creditStatus === 'Overdue' || row.bucket === '>60';
+                  var cleanWa = String(row.picPhone || '').replace(/\D/g, '').replace(/^0/, '62');
+                  var waMsg = encodeURIComponent(`Assalamu'alaikum ${row.picName || 'Bapak/Ibu'}, kami dari bagian keuangan CV Arba'in Solo Raya menginformasikan saldo piutang ${row.outletName} sebesar ${window.ArbaUtils.formatRupiah(row.balance)} (${row.terms}, umur ${row.ageDays} hari). Mohon konfirmasi jadwal pelunasan agar pengiriman order berikutnya tetap lancar. Terima kasih.`);
+                  return `
+                    <div class="p-2.5 rounded-lg bg-surface-container-low border border-border-subtle/50 flex items-center justify-between gap-2 text-xs">
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                          <span class="badge ${isOver ? 'badge-danger' : (row.bucket === '31-60' ? 'badge-warning' : 'badge-success')}">${row.bucket} hr</span>
+                          <span class="font-bold text-on-surface truncate">${window.ArbaUtils.escapeHtml(row.outletName)}</span>
+                        </div>
+                        <div class="text-[11px] text-on-surface-variant mt-0.5">
+                          Tagihan: <b class="font-mono text-on-surface">${window.ArbaUtils.formatRupiah(row.balance)}</b> · ${row.ageDays} hari
+                        </div>
+                      </div>
+                      <div class="flex items-center gap-1 shrink-0">
+                        <a href="https://wa.me/${cleanWa}?text=${waMsg}" target="_blank" rel="noreferrer" class="px-2 py-1 rounded bg-emerald-600 text-white text-[10px] font-bold no-underline">WA</a>
+                        ${!isSalesRole ? `<button type="button" class="btn-crm-collect px-2 py-1 rounded bg-primary text-white text-[10px] font-bold cursor-pointer border-0" data-outlet-id="${window.ArbaUtils.escapeHtml(row.outletId)}">Lunasi</button>` : ''}
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          `;
+        })()}
 
         <!-- Search, Filter & Segmentation Bar -->
         <div class="bg-surface-container-lowest p-space-md rounded-xl shadow-xs border border-border-subtle/40 flex flex-col gap-space-sm">
@@ -703,6 +751,16 @@
                       style="width: ${Math.round((selectedOutlet.creditUsed / selectedOutlet.creditLimit) * 100)}%;"
                     ></div>
                   </div>
+                  ${selectedOutlet.creditUsed > 0 ? `
+                    <button
+                      type="button"
+                      id="btn-drawer-collect-debt"
+                      class="w-full mt-1 py-1.5 px-3 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <span class="material-symbols-outlined text-[15px]">payments</span>
+                      <span>Catat Pelunasan Piutang (${window.ArbaUtils.formatRupiah(selectedOutlet.creditUsed)})</span>
+                    </button>
+                  ` : ''}
                 </div>
 
                 <!-- PIC & Sales Contact Block -->
@@ -1075,7 +1133,23 @@
           window.ArbaApp.showToast(`Beralih ke Field Sales PWA untuk ${selectedOutlet.name}`, 'smartphone');
         });
       }
+
+      var btnDrawerCollect = container.querySelector('#btn-drawer-collect-debt');
+      if (btnDrawerCollect) {
+        btnDrawerCollect.addEventListener('click', function () {
+          openCrmCollectionModal(selectedOutlet);
+        });
+      }
     }
+
+    // AR Aging quick collection buttons
+    container.querySelectorAll('.btn-crm-collect').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var oId = btn.getAttribute('data-outlet-id');
+        var target = window.ArbaStore.getState().outlets.find(function (o) { return o.id === oId || o.code === oId; });
+        if (target) openCrmCollectionModal(target);
+      });
+    });
 
     // CRM Pagination buttons
     var crmPrev = container.querySelector('#btn-crm-prev');
@@ -1719,6 +1793,74 @@
     `;
 
     window.ArbaApp.openModal(modalHtml);
+  }
+
+  function openCrmCollectionModal(outlet) {
+    var outstanding = Number(outlet.creditUsed) || 0;
+    var modalHtml = `
+      <div class="modal-dialog max-w-md">
+        <div class="modal-header">
+          <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-amber-600 text-[22px]">payments</span>
+            <h3 class="modal-title">Catat Pelunasan Piutang Mitra</h3>
+          </div>
+          <button class="icon-btn" onclick="window.ArbaApp.closeModal()">
+            <span class="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        </div>
+        <form id="form-crm-collection">
+          <div class="modal-body text-xs space-y-3">
+            <div class="p-3 rounded-lg bg-surface-container-low border border-border-subtle/60">
+              <div class="font-bold text-on-surface">${window.ArbaUtils.escapeHtml(outlet.name)}</div>
+              <div class="text-on-surface-variant mt-0.5">Sisa Piutang: <b class="text-rose-600 font-mono">${window.ArbaUtils.formatRupiah(outstanding)}</b> · Status: <b>${window.ArbaUtils.escapeHtml(outlet.creditStatus)}</b></div>
+            </div>
+            <div class="space-y-1">
+              <label class="font-semibold text-on-surface block">Nominal Pelunasan (Rp)</label>
+              <input id="crm-col-amt" type="number" min="10000" value="${outstanding || 1000000}" required class="w-full p-2.5 rounded-lg bg-surface-container-low border border-border-subtle font-mono font-bold text-on-surface" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div class="space-y-1">
+                <label class="font-semibold text-on-surface block">Metode</label>
+                <select id="crm-col-method" class="w-full p-2 rounded-lg bg-surface-container-low border border-border-subtle text-on-surface">
+                  <option value="Transfer Bank">Transfer Bank</option>
+                  <option value="Tunai">Tunai</option>
+                  <option value="QRIS">QRIS</option>
+                </select>
+              </div>
+              <div class="space-y-1">
+                <label class="font-semibold text-on-surface block">No. Referensi</label>
+                <input id="crm-col-ref" type="text" value="PAY-CRM-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}" class="w-full p-2 rounded-lg bg-surface-container-low border border-border-subtle font-mono text-on-surface" />
+              </div>
+            </div>
+            <div class="space-y-1">
+              <label class="font-semibold text-on-surface block">Catatan</label>
+              <input id="crm-col-notes" type="text" placeholder="Pelunasan piutang diverifikasi bagian keuangan" class="w-full p-2 rounded-lg bg-surface-container-low border border-border-subtle text-on-surface" />
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline" onclick="window.ArbaApp.closeModal()">Batal</button>
+            <button type="submit" class="btn btn-primary">Simpan &amp; Buka Plafon Kredit</button>
+          </div>
+        </form>
+      </div>
+    `;
+    window.ArbaApp.openModal(modalHtml);
+    setTimeout(function () {
+      var form = document.getElementById('form-crm-collection');
+      if (form) {
+        form.onsubmit = function (e) {
+          e.preventDefault();
+          window.ArbaStore.recordDebtCollection({
+            outletId: outlet.id,
+            amount: Number(document.getElementById('crm-col-amt').value) || 0,
+            method: document.getElementById('crm-col-method').value,
+            referenceNo: document.getElementById('crm-col-ref').value.trim(),
+            notes: document.getElementById('crm-col-notes').value.trim()
+          });
+          window.ArbaApp.closeModal();
+        };
+      }
+    }, 30);
   }
 
   window.ArbaViews.renderB2bCrm = renderB2bCrm;

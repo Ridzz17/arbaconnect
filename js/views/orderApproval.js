@@ -549,20 +549,26 @@
                         </div>
 
                         <div class="flex items-center gap-3">
-                          <div class="w-10 h-10 rounded-full bg-surface-container-lowest flex items-center justify-center text-emerald-600 shadow-xs" style="width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center;">
-                            <span class="material-symbols-outlined text-[20px]">pin_drop</span>
+                          <div class="w-10 h-10 rounded-full bg-surface-container-lowest flex items-center justify-center ${order.geofenceValid === false ? 'text-rose-600' : 'text-emerald-600'} shadow-xs" style="width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center;">
+                            <span class="material-symbols-outlined text-[20px]">${order.geofenceValid === false ? 'wrong_location' : 'pin_drop'}</span>
                           </div>
                           <div class="flex flex-col min-w-0 text-xs">
                             <span class="font-label-sm text-label-sm text-on-surface-variant text-[11px]">
-                              Validasi GPS Geofence (Radius 12m)
+                              Validasi GPS Geofence (Radius ${order.gpsDistance !== undefined && order.gpsDistance !== null ? order.gpsDistance : 12}m / Maks 200m)
                             </span>
                             <span class="font-code-table text-code-table text-on-surface truncate font-semibold font-mono">
-                              ${order.geofenceCoords}
+                              ${window.ArbaUtils.escapeHtml(order.geofenceCoords || '-')}
                             </span>
-                            <div class="flex items-center gap-2 mt-0.5">
-                              <span class="font-body-sm text-body-sm text-emerald-700 font-semibold text-[11px]">
-                                Lokasi Terotentikasi
-                              </span>
+                            <div class="flex items-center gap-2 mt-0.5 flex-wrap">
+                              ${order.geofenceValid === false ? `
+                                <span class="font-body-sm text-body-sm text-rose-700 font-bold text-[11px]">
+                                  ⚠ Di Luar Radius (&gt;200m)${order.geofenceReason ? ': ' + window.ArbaUtils.escapeHtml(order.geofenceReason) : ''}
+                                </span>
+                              ` : `
+                                <span class="font-body-sm text-body-sm text-emerald-700 font-semibold text-[11px]">
+                                  Lokasi Terotentikasi
+                                </span>
+                              `}
                               ${(function () {
                                 var m = /(-?\d+\.\d+)\s*,\s*(\d+\.\d+)/.exec(order.geofenceCoords || '');
                                 var coordQ = m ? (m[1] + ',' + m[2]) : encodeURIComponent(order.outletName + ' ' + order.city);

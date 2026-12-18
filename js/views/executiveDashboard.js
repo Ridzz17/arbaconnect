@@ -527,6 +527,133 @@
           </div>
         </div>
 
+        <!-- Section 2D: Radar Apotek Dingin (Churn Alert) & Umur Piutang (AR Aging) + Kontrol CDOB -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg">
+          <!-- Kiri (7 Kolom): Radar Apotek Dingin (Churn Alert - Ide 3) -->
+          <div class="lg:col-span-7 bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span class="font-label-sm text-label-sm uppercase tracking-wider text-rose-600 font-bold">
+                  Deteksi Dini Retensi Mitra (Churn Radar)
+                </span>
+                <h2 class="font-title-sm text-title-sm text-on-surface font-bold">
+                  Radar Apotek Dingin (Melewati Siklus Repeat Order)
+                </h2>
+              </div>
+              <span class="badge ${analytics.dormantOutlets && analytics.dormantOutlets.length > 0 ? 'badge-danger' : 'badge-success'}">
+                ${(analytics.dormantOutlets || []).length} Outlet Perlu Follow-up
+              </span>
+            </div>
+
+            <div class="space-y-2 max-h-64 overflow-y-auto pr-1">
+              ${(analytics.dormantOutlets || []).length === 0 ? `
+                <div class="p-6 text-center text-xs text-on-surface-variant bg-surface-container-low rounded-lg">
+                  Seluruh mitra aktif memesan sesuai siklus rutinnya.
+                </div>
+              ` : (analytics.dormantOutlets || []).slice(0, 6).map(function (dm) {
+                var isCrit = dm.churnRisk === 'KRITIS';
+                var cleanWa = String(dm.picPhone || '').replace(/\D/g, '').replace(/^0/, '62');
+                var waMsg = encodeURIComponent(`Assalamu'alaikum ${dm.picName || 'Bapak/Ibu'}, kami dari CV Arba'in Solo Raya ingin menanyakan kebutuhan restock produk herbal untuk ${dm.outletName}. Ada promo/pengiriman rute ${dm.city} minggu ini.`);
+                return `
+                  <div class="p-2.5 rounded-lg bg-surface-container-low/70 border border-border-subtle/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div>
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="badge ${isCrit ? 'badge-danger' : 'badge-warning'}">${dm.churnRisk}</span>
+                        <span class="font-bold text-on-surface">${window.ArbaUtils.escapeHtml(dm.outletName)}</span>
+                        <span class="text-[11px] text-on-surface-variant">(${window.ArbaUtils.escapeHtml(dm.city)})</span>
+                      </div>
+                      <div class="text-[11px] text-on-surface-variant mt-0.5">
+                        Order terakhir: <b>${window.ArbaUtils.escapeHtml(dm.lastOrderDate)}</b> (${dm.daysSinceOrder} hari lalu · Siklus ~${dm.expectedCycleDays} hr) · Sales: <b>${window.ArbaUtils.escapeHtml(dm.salesRep)}</b>
+                      </div>
+                      <div class="text-[10px] font-semibold text-primary mt-0.5">
+                        Potensi omset berisiko: ${window.ArbaUtils.formatRupiah(dm.monthlyValueAtRisk)}/bln
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <a
+                        href="https://wa.me/${cleanWa}?text=${waMsg}"
+                        target="_blank"
+                        rel="noreferrer"
+                        class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold no-underline flex items-center gap-1"
+                      >
+                        <span class="material-symbols-outlined text-[13px]">chat</span>
+                        <span>WA</span>
+                      </a>
+                      <button
+                        type="button"
+                        class="btn-churn-schedule px-2.5 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white text-[11px] font-semibold cursor-pointer border-0"
+                        data-outlet-id="${window.ArbaUtils.escapeHtml(dm.outletId)}"
+                        data-outlet-name="${window.ArbaUtils.escapeHtml(dm.outletName)}"
+                        data-sales-rep="${window.ArbaUtils.escapeHtml(dm.salesRep)}"
+                        data-days="${dm.daysSinceOrder}"
+                      >
+                        Jadwalkan
+                      </button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- Kanan (5 Kolom): Ringkasan Umur Piutang (AR Aging), Retur CDOB & Geofence (Ide 4 & 5) -->
+          <div class="lg:col-span-5 bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col justify-between gap-3">
+            <div>
+              <span class="font-label-sm text-label-sm uppercase tracking-wider text-primary font-bold">
+                Kolektibilitas Piutang &amp; Kepatuhan Lapangan
+              </span>
+              <h2 class="font-title-sm text-title-sm text-on-surface font-bold mb-2">
+                Umur Piutang (AR Aging) &amp; Status CDOB
+              </h2>
+
+              <div class="p-3 rounded-xl bg-surface-container-low border border-border-subtle/50 space-y-2 text-xs mb-3">
+                <div class="flex items-center justify-between">
+                  <span class="text-on-surface-variant font-semibold">Total Piutang Berjalan</span>
+                  <span class="font-mono font-bold text-sm text-on-surface">${window.ArbaUtils.formatRupiah((analytics.arAging && analytics.arAging.totalReceivables) || 0)}</span>
+                </div>
+                <div class="grid grid-cols-3 gap-2 text-center">
+                  <div class="p-2 rounded-lg bg-emerald-50 border border-emerald-200/70">
+                    <div class="text-[10px] font-bold text-emerald-800">0–30 Hari</div>
+                    <div class="font-mono font-bold text-[11px] text-emerald-900 mt-0.5">${window.ArbaUtils.formatRupiah((analytics.arAging && analytics.arAging.d0_30) || 0)}</div>
+                  </div>
+                  <div class="p-2 rounded-lg bg-amber-50 border border-amber-200/70">
+                    <div class="text-[10px] font-bold text-amber-800">31–60 Hari</div>
+                    <div class="font-mono font-bold text-[11px] text-amber-900 mt-0.5">${window.ArbaUtils.formatRupiah((analytics.arAging && analytics.arAging.d31_60) || 0)}</div>
+                  </div>
+                  <div class="p-2 rounded-lg bg-rose-50 border border-rose-200/70">
+                    <div class="text-[10px] font-bold text-rose-800">&gt;60 Hari</div>
+                    <div class="font-mono font-bold text-[11px] text-rose-900 mt-0.5">${window.ArbaUtils.formatRupiah((analytics.arAging && analytics.arAging.d60_plus) || 0)}</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 gap-2 text-xs">
+                <div class="p-2.5 rounded-lg bg-surface-container-low border border-border-subtle/40 text-center">
+                  <div class="font-bold text-base text-amber-700">${analytics.pendingReturnsCount || 0}</div>
+                  <div class="text-[10px] text-on-surface-variant font-semibold">Retur QC Pending</div>
+                </div>
+                <div class="p-2.5 rounded-lg bg-surface-container-low border border-border-subtle/40 text-center">
+                  <div class="font-bold text-base text-rose-700">${analytics.quarantinedReturnsCount || 0}</div>
+                  <div class="text-[10px] text-on-surface-variant font-semibold">Karantina Siap BAP</div>
+                </div>
+                <div class="p-2.5 rounded-lg bg-surface-container-low border border-border-subtle/40 text-center">
+                  <div class="font-bold text-base ${(analytics.geofenceAlertsCount || 0) > 0 ? 'text-rose-700' : 'text-emerald-700'}">${analytics.geofenceAlertsCount || 0}</div>
+                  <div class="text-[10px] text-on-surface-variant font-semibold">Alert GPS &gt;200m</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <button type="button" id="btn-exec-goto-crm-aging" class="py-2 px-3 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface text-[11px] font-semibold border border-border-subtle/60 cursor-pointer">
+                Kelola Piutang di CRM
+              </button>
+              <button type="button" id="btn-exec-goto-returns" class="py-2 px-3 rounded-lg bg-primary hover:bg-primary-container text-white text-[11px] font-semibold border-0 cursor-pointer">
+                Verifikasi Retur &amp; BAP
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- Section 3: Live Operations Table (PWA Stream) -->
         <div class="bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col gap-space-md">
           <!-- Header of Stream -->
@@ -873,6 +1000,38 @@
     if (btnAtRisk) {
       btnAtRisk.addEventListener('click', function () {
         openAtRiskModal();
+      });
+    }
+
+    // Churn Radar: Jadwalkan Kunjungan Follow-up (Ide 3)
+    container.querySelectorAll('.btn-churn-schedule').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var oId = btn.getAttribute('data-outlet-id');
+        var oName = btn.getAttribute('data-outlet-name');
+        var sRep = btn.getAttribute('data-sales-rep');
+        var days = btn.getAttribute('data-days');
+        window.ArbaStore.scheduleSalesVisit({
+          outletId: oId,
+          outletName: oName,
+          salesRep: sRep,
+          scheduledDate: 'Besok 09:30 WIB',
+          purpose: 'Retensi Apotek Dingin (Churn Alert)',
+          notes: 'Sudah ' + days + ' hari tidak order. Tawarkan restock paket produk fast-moving.'
+        });
+      });
+    });
+
+    // Quick jump to CRM AR Aging & Warehouse Returns
+    var btnExecCrm = container.querySelector('#btn-exec-goto-crm-aging');
+    if (btnExecCrm) {
+      btnExecCrm.addEventListener('click', function () {
+        window.ArbaApp.navigate('b2b-crm-directory');
+      });
+    }
+    var btnExecRet = container.querySelector('#btn-exec-goto-returns');
+    if (btnExecRet) {
+      btnExecRet.addEventListener('click', function () {
+        window.ArbaApp.navigate('inventory-stock-ledger');
       });
     }
 

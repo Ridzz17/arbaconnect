@@ -161,6 +161,8 @@ window.ArbaStore = (function() {
           auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : buildInitialAuditLogsLocal(ArbaData),
           outlets: hydratedOutlets,
           orders: parsed.orders || ArbaData.orders,
+          returns: Array.isArray(parsed.returns) ? parsed.returns : JSON.parse(JSON.stringify(ArbaData.returns || [])),
+          collections: Array.isArray(parsed.collections) ? parsed.collections : JSON.parse(JSON.stringify(ArbaData.collections || [])),
           supplierPOs: parsed.supplierPOs || ArbaData.supplierPOs,
           salesVisits: parsed.salesVisits || ArbaData.salesVisits,
           driverManifests: parsed.driverManifests || ArbaData.driverManifests,
@@ -190,6 +192,8 @@ window.ArbaStore = (function() {
       auditLogs: buildInitialAuditLogsLocal(ArbaData),
       outlets: JSON.parse(JSON.stringify(ArbaData.outlets)),
       orders: JSON.parse(JSON.stringify(ArbaData.orders)),
+      returns: JSON.parse(JSON.stringify(ArbaData.returns || [])),
+      collections: JSON.parse(JSON.stringify(ArbaData.collections || [])),
       supplierPOs: JSON.parse(JSON.stringify(ArbaData.supplierPOs)),
       salesVisits: JSON.parse(JSON.stringify(ArbaData.salesVisits)),
       driverManifests: JSON.parse(JSON.stringify(ArbaData.driverManifests)),
@@ -228,6 +232,8 @@ window.ArbaStore = (function() {
         auditLogs: state.auditLogs || [],
         outlets: state.outlets,
         orders: state.orders,
+        returns: state.returns || [],
+        collections: state.collections || [],
         supplierPOs: state.supplierPOs,
         salesVisits: state.salesVisits,
         driverManifests: state.driverManifests,
@@ -921,6 +927,8 @@ window.ArbaStore = (function() {
     if (Array.isArray(centralState.auditLogs)) state.auditLogs = centralState.auditLogs;
     if (Array.isArray(centralState.outlets)) state.outlets = centralState.outlets;
     if (Array.isArray(centralState.orders)) state.orders = centralState.orders;
+    if (Array.isArray(centralState.returns)) state.returns = centralState.returns;
+    if (Array.isArray(centralState.collections)) state.collections = centralState.collections;
     if (Array.isArray(centralState.supplierPOs)) state.supplierPOs = centralState.supplierPOs;
     if (Array.isArray(centralState.salesVisits)) state.salesVisits = centralState.salesVisits;
     if (Array.isArray(centralState.driverManifests)) state.driverManifests = centralState.driverManifests;
@@ -1533,13 +1541,32 @@ window.ArbaStore = (function() {
     });
 
     // 3) Catat aktivitas kunjungan (hasil: ORDER) untuk KPI produktivitas sales
+    const gpsDistVal = newOrder.gpsDistance !== undefined && newOrder.gpsDistance !== null ? Number(newOrder.gpsDistance) : null;
+    const isGeofenceOk = gpsDistVal === null ? (newOrder.geofenceValid !== false) : (gpsDistVal <= 200);
+    orderObj.geofenceValid = isGeofenceOk;
+    if (newOrder.geofenceReason) orderObj.geofenceReason = String(newOrder.geofenceReason);
+
+    if (!isGeofenceOk) {
+      recordAuditLog({
+        action: 'GEOFENCE_ALERT',
+        actor: orderObj.salesRep,
+        actorRole: `Field Sales ${orderObj.salesRepId || ''}`.trim(),
+        outletId: orderObj.outletId,
+        outletName: orderObj.outletName,
+        docRef: orderObj.clientUuid,
+        details: `Order dibuat di luar radius geofence 200m (${gpsDistVal}m). Alasan: ${newOrder.geofenceReason || 'Tidak ada catatan'}`
+      });
+    }
+
     const visitLog = recordVisit({
       salesRep: orderObj.salesRep,
       outletId: orderObj.outletId,
       outletName: orderObj.outletName,
       outcome: 'ORDER',
-      gpsDistance: newOrder.gpsDistance,
-      notes: `Order ${items.length} SKU • ${window.ArbaUtils ? window.ArbaUtils.formatRupiah(totalAmount) : totalAmount}`,
+      gpsDistance: gpsDistVal,
+      geofenceValid: isGeofenceOk,
+      geofenceReason: newOrder.geofenceReason || '',
+      notes: `Order ${items.length} SKU • ${window.ArbaUtils ? window.ArbaUtils.formatRupiah(totalAmount) : totalAmount}${!isGeofenceOk ? ` [Luar Radius ${gpsDistVal}m]` : ''}`,
       orderId: orderObj.id
     });
 
@@ -1577,7 +1604,9 @@ window.ArbaStore = (function() {
     DISPLAY_CHECK: 'Cek Display & Merchandising'
   };
 
-  function recordVisit({ salesRep, outletId, outletName, outcome, gpsDistance, notes, orderId }) {
+  function recordVisit({ salesRep, outletId, outletName, outcome, gpsDistance, geofenceValid, geofenceReason, notes, orderId }) {
+    const distNum = gpsDistance !== undefined && gpsDistance !== null ? Number(gpsDistance) : null;
+    const isGeoValid = geofenceValid !== undefined ? Boolean(geofenceValid) : (distNum === null || distNum <= 200);
     const log = {
       id: `VLOG-${Date.now().toString(36).toUpperCase()}`,
       salesRep: salesRep || state.currentSalesRep,
@@ -1585,7 +1614,9 @@ window.ArbaStore = (function() {
       outletName,
       timestamp: Date.now(),
       outcome: outcome || 'FOLLOW_UP',
-      gpsDistance: gpsDistance !== undefined ? gpsDistance : null,
+      gpsDistance: distNum,
+      geofenceValid: isGeoValid,
+      geofenceReason: geofenceReason || '',
       notes: notes || '',
       orderId: orderId || null
     };
@@ -1607,7 +1638,21 @@ window.ArbaStore = (function() {
 
   function logFieldVisit(params) {
     const log = recordVisit(params);
-    showToast(`Kunjungan ${log.outletName} tercatat: ${VISIT_OUTCOME_LABELS[log.outcome]}`, 'where_to_vote');
+    if (log.geofenceValid === false) {
+      recordAuditLog({
+        action: 'GEOFENCE_ALERT',
+        actor: log.salesRep,
+        actorRole: 'Field Sales',
+        outletId: log.outletId,
+        outletName: log.outletName,
+        docRef: log.id,
+        details: `Check-in kunjungan di luar radius 200m (${log.gpsDistance}m). Alasan: ${log.geofenceReason || log.notes || '-'}`
+      });
+    }
+    showToast(
+      `Kunjungan ${log.outletName} tercatat: ${VISIT_OUTCOME_LABELS[log.outcome]}${log.geofenceValid === false ? ` (⚠ Luar Radius ${log.gpsDistance}m)` : ''}`,
+      log.geofenceValid === false ? 'warning' : 'where_to_vote'
+    );
     notify();
     syncMutationToServer('LOG_VISIT', { id: log.id, visitLog: log }, `Kunjungan ${log.outletName}: ${VISIT_OUTCOME_LABELS[log.outcome]} (${log.salesRep})`);
     return log;
@@ -2026,6 +2071,15 @@ window.ArbaStore = (function() {
       return s + (l.items || []).reduce((a, it) => a + (it.discrepancy || 0), 0);
     }, 0);
 
+    // 6) Radar Apotek Dingin (Churn Alert), Umur Piutang (AR Aging), Retur CDOB & Geofencing
+    const dormantOutlets = getDormantOutletsChurnReport().filter(d => d.churnRisk !== 'AKTIF');
+    const arAging = getArAgingReport();
+    const returnsList = state.returns || [];
+    const pendingReturnsCount = returnsList.filter(r => r.status === 'PENDING_QC').length;
+    const quarantinedReturnsCount = returnsList.filter(r => r.status === 'QUARANTINED_CREDIT_NOTE').length;
+    const geofenceAlertsCount = state.orders.filter(o => o.geofenceValid === false).length +
+      (state.visitLogs || []).filter(v => v.geofenceValid === false).length;
+
     const analyticsResult = {
       revenueMonth,
       revenueTarget,
@@ -2054,6 +2108,11 @@ window.ArbaStore = (function() {
       productForecasting,
       salesLoadings,
       totalDiscrepancyUnits,
+      dormantOutlets,
+      arAging,
+      pendingReturnsCount,
+      quarantinedReturnsCount,
+      geofenceAlertsCount,
       criticalSkuCount: new Set(belowRop.concat(nearExpiry).map(p => p.sku)).size,
       pendingOrders: state.orders.filter(o => o.status === 'PENDING').length,
       waitingStockOrders: state.orders.filter(o => o.status === 'PENDING' && o.syncStatus === 'PENDING_WAREHOUSE').length
@@ -2970,6 +3029,525 @@ window.ArbaStore = (function() {
     return product;
   }
 
+  // ---------------------------------------------------------------------------
+  // IDE 3: Smart Suggested Order & Radar Apotek Dingin (Churn Alert)
+  // ---------------------------------------------------------------------------
+  const INDO_MONTH_MAP = {
+    jan: 0, feb: 1, mar: 2, apr: 3, mei: 4, may: 4, jun: 5,
+    jul: 6, agu: 7, aug: 7, sep: 8, okt: 9, oct: 9, nov: 10, des: 11, dec: 11
+  };
+
+  function parseIndoDateMs(str) {
+    if (!str || typeof str !== 'string') return null;
+    const s = str.trim();
+    if (/hari ini|baru/i.test(s)) return Date.now();
+    if (/kemarin/i.test(s)) return Date.now() - 86400000;
+    const m = /(\d{1,2})\s+([a-zA-Z]{3,})\s+(\d{4})/.exec(s);
+    if (m) {
+      const day = Number(m[1]);
+      const monKey = m[2].slice(0, 3).toLowerCase();
+      const year = Number(m[3]);
+      if (INDO_MONTH_MAP[monKey] !== undefined) {
+        return new Date(year, INDO_MONTH_MAP[monKey], day, 10, 0, 0).getTime();
+      }
+    }
+    const parsed = Date.parse(s);
+    return Number.isNaN(parsed) ? null : parsed;
+  }
+
+  function parseCycleDaysFromFreq(freqStr) {
+    const s = String(freqStr || '').toLowerCase();
+    if (/4x/.test(s)) return 8;
+    if (/3x/.test(s)) return 11;
+    if (/2x/.test(s) || /2 minggu/.test(s)) return 16;
+    if (/1x/.test(s)) return 30;
+    if (/overdue/.test(s)) return 14;
+    return 21;
+  }
+
+  function getOutletLastOrderMs(outlet) {
+    let latest = parseIndoDateMs(outlet.lastOrderDate) || (Date.now() - 35 * 86400000);
+    (state.orders || []).forEach(ord => {
+      if (ord.status === 'REJECTED') return;
+      if (ord.outletId === outlet.id || ord.outletId === outlet.code || ord.outletName === outlet.name) {
+        const ts = Number(ord.orderTimestamp) || 0;
+        if (ts > latest) latest = ts;
+      }
+    });
+    return latest;
+  }
+
+  function getSuggestedOrderForOutlet(outletId) {
+    const outlet = findOutlet(outletId);
+    if (!outlet) return null;
+
+    const lastOrderMs = getOutletLastOrderMs(outlet);
+    const daysSinceLastOrder = Math.max(0, Math.floor((Date.now() - lastOrderMs) / 86400000));
+    const expectedCycleDays = parseCycleDaysFromFreq(outlet.orderFrequency);
+
+    // Kumpulkan skor produk berdasarkan histori pesanan outlet + laku konsinyasi
+    const skuMap = {};
+    const addCandidate = (sku, qty, sourceLabel) => {
+      const prod = findProduct(sku);
+      if (!prod || isProductExpired(prod) || (prod.stock || 0) <= 0) return;
+      if (!skuMap[prod.sku]) {
+        skuMap[prod.sku] = {
+          sku: prod.sku,
+          name: prod.name,
+          unitPrice: prod.unitPrice,
+          maxStock: prod.stock,
+          nearEd: isProductNearExpiry(prod),
+          histQtys: [],
+          soldQty: 0,
+          sources: []
+        };
+      }
+      if (qty > 0) skuMap[prod.sku].histQtys.push(qty);
+      if (skuMap[prod.sku].sources.indexOf(sourceLabel) === -1) {
+        skuMap[prod.sku].sources.push(sourceLabel);
+      }
+    };
+
+    (state.orders || []).forEach(ord => {
+      if (ord.status === 'REJECTED') return;
+      if (ord.outletId === outlet.id || ord.outletId === outlet.code || ord.outletName === outlet.name) {
+        (ord.items || []).forEach(it => addCandidate(it.sku, Number(it.quantity) || 6, 'Histori Order'));
+      }
+    });
+
+    (outlet.consignmentItems || []).forEach(ci => {
+      if ((ci.soldQty || 0) > 0) {
+        addCandidate(ci.sku, ci.soldQty, `Laku ${ci.soldQty} unit`);
+        const prod = findProduct(ci.sku);
+        if (prod && skuMap[prod.sku]) {
+          skuMap[prod.sku].soldQty = Math.max(skuMap[prod.sku].soldQty, ci.soldQty);
+        }
+      }
+    });
+
+    // Fallback ke produk paling laris jika histori outlet belum ada
+    if (Object.keys(skuMap).length < 2) {
+      const topProds = (state.products || [])
+        .filter(p => !isProductExpired(p) && !isProductNearExpiry(p) && p.stock > 0)
+        .sort((a, b) => (b.monthlySoldUnits || 0) - (a.monthlySoldUnits || 0));
+      topProds.slice(0, 3).forEach(p => {
+        const defaultQty = /Minimarket/i.test(outlet.type) ? 12 : 8;
+        addCandidate(p.sku, defaultQty, 'Best Seller Rayon');
+      });
+    }
+
+    const items = Object.values(skuMap)
+      .filter(it => !it.nearEd)
+      .slice(0, 4)
+      .map(it => {
+        const avgHist = it.histQtys.length
+          ? Math.round(it.histQtys.reduce((s, v) => s + v, 0) / it.histQtys.length)
+          : 8;
+        const baseQty = it.soldQty > 0 ? Math.max(it.soldQty, avgHist) : avgHist;
+        const suggestedQty = Math.max(2, Math.min(it.maxStock, baseQty));
+        return {
+          sku: it.sku,
+          name: it.name,
+          suggestedQty,
+          unitPrice: it.unitPrice,
+          subtotal: suggestedQty * it.unitPrice,
+          reason: it.sources.join(' + ')
+        };
+      });
+
+    const totalEstimated = items.reduce((s, it) => s + it.subtotal, 0);
+    const overdueCycle = daysSinceLastOrder >= expectedCycleDays;
+    const summaryReason = overdueCycle
+      ? `Siklus ${outlet.orderFrequency || 'rutin'} (~${expectedCycleDays} hr) terlewati (${daysSinceLastOrder} hr lalu). Rekomendasi restock cepat:`
+      : `Pola belanja ${outlet.orderFrequency || 'rutin'} · saran kuantitas berbasis histori & perputaran etalase:`;
+
+    return {
+      outletId: outlet.id,
+      outletName: outlet.name,
+      daysSinceLastOrder,
+      expectedCycleDays,
+      overdueCycle,
+      summaryReason,
+      items,
+      totalEstimated
+    };
+  }
+
+  function getDormantOutletsChurnReport() {
+    return (state.outlets || []).map(o => {
+      const lastOrderMs = getOutletLastOrderMs(o);
+      const daysSinceOrder = Math.max(0, Math.floor((Date.now() - lastOrderMs) / 86400000));
+      const expectedCycleDays = parseCycleDaysFromFreq(o.orderFrequency);
+      let churnRisk = 'AKTIF';
+      if (daysSinceOrder >= Math.max(30, expectedCycleDays * 2)) {
+        churnRisk = 'KRITIS';
+      } else if (daysSinceOrder >= expectedCycleDays) {
+        churnRisk = 'WASPADA';
+      }
+      const monthlyValueAtRisk = Math.round((o.ytdTotal || 24000000) / 10);
+      return {
+        outletId: o.id,
+        outletCode: o.code,
+        outletName: o.name,
+        city: o.cityName || o.city,
+        salesRep: o.salesRep,
+        picName: o.picName,
+        picPhone: o.picPhone,
+        lastOrderDate: o.lastOrderDate,
+        orderFrequency: o.orderFrequency,
+        daysSinceOrder,
+        expectedCycleDays,
+        churnRisk,
+        monthlyValueAtRisk,
+        creditStatus: o.creditStatus
+      };
+    }).sort((a, b) => b.daysSinceOrder - a.daysSinceOrder);
+  }
+
+  // ---------------------------------------------------------------------------
+  // IDE 4: Siklus Retur Konsinyasi, Credit Note & Berita Acara Pemusnahan (BAP) CDOB
+  // ---------------------------------------------------------------------------
+  function submitProductReturn({ outletId, sku, batch, qty, reason, conditionNote, signatureDataUrl, photoDataUrl, salesRep }) {
+    const outlet = findOutlet(outletId);
+    const prod = findProduct(sku);
+    const safeQty = Math.max(1, Math.floor(Number(qty) || 1));
+    if (!outlet || !prod) {
+      showToast('Data outlet atau produk retur tidak valid', 'warning');
+      return null;
+    }
+
+    const id = `RMA-${new Date().getFullYear()}-${String(Math.floor(100 + Math.random() * 900))}`;
+    const clientUuid = `rma-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const activeRep = salesRep || (state.currentUser && (state.currentUser.salesRepName || state.currentUser.name)) || state.currentSalesRep || 'Budi Santoso';
+    const creditNoteAmount = safeQty * (Number(prod.unitPrice) || 0);
+
+    const retObj = {
+      id,
+      clientUuid,
+      outletId: outlet.id,
+      outletName: outlet.name,
+      salesRep: activeRep,
+      sku: prod.sku,
+      productName: prod.name,
+      batch: batch || prod.activeBatch || '-',
+      expiry: prod.fefoDate || '-',
+      qty: safeQty,
+      unitPrice: prod.unitPrice,
+      creditNoteAmount,
+      reason: reason || 'Mendekati ED (<30 Hari)',
+      conditionNote: conditionNote || 'Penarikan barang retur dari etalase mitra untuk pemeriksaan QC Gudang.',
+      signatureDataUrl: signatureDataUrl || null,
+      photoDataUrl: photoDataUrl || null,
+      signerName: outlet.picName || 'Apoteker Penanggung Jawab',
+      status: 'PENDING_QC',
+      creditNoteNo: null,
+      bapNo: null,
+      createdAt: nowStamp(),
+      createdTimestamp: Date.now()
+    };
+
+    if (!Array.isArray(state.returns)) state.returns = [];
+    state.returns = [retObj, ...state.returns];
+
+    recordAuditLog({
+      action: 'RETURN_REQUESTED',
+      actor: activeRep,
+      actorRole: 'Field Sales',
+      outletId: outlet.id,
+      outletName: outlet.name,
+      sku: prod.sku,
+      productName: prod.name,
+      batch: retObj.batch,
+      qty: safeQty,
+      docRef: id,
+      details: `Pengajuan retur ${safeQty} unit (${retObj.reason}) senilai ${window.ArbaUtils ? window.ArbaUtils.formatRupiah(creditNoteAmount) : creditNoteAmount}`
+    });
+
+    showToast(
+      state.isOnline
+        ? `Retur ${id} (${safeQty} ${prod.name}) dikirim ke QC Gudang!`
+        : `Retur ${id} disimpan lokal & siap dikirim saat sinyal tersedia`,
+      state.isOnline ? 'assignment_return' : 'save'
+    );
+    notify();
+    syncMutationToServer('SUBMIT_RETURN', { id: retObj.id, clientUuid: retObj.clientUuid, returnRecord: retObj }, `Retur ${id} (${outlet.name} • ${safeQty} unit)`);
+    return retObj;
+  }
+
+  function verifyProductReturn(returnId, resolution) {
+    if (!Array.isArray(state.returns)) return null;
+    const ret = state.returns.find(r => r.id === returnId || r.clientUuid === returnId);
+    if (!ret || ret.status !== 'PENDING_QC') return null;
+
+    const prod = findProduct(ret.sku, ret.productName);
+    const outlet = findOutlet(ret.outletId);
+    const verifier = (state.currentUser && state.currentUser.name) || 'Admin Gudang';
+    const isRestockGood = resolution === 'RESTOCK_GOOD';
+    const creditNoteNo = `CN-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+
+    ret.status = isRestockGood ? 'RESTOCKED_GOOD' : 'QUARANTINED_CREDIT_NOTE';
+    ret.creditNoteNo = creditNoteNo;
+    ret.verifiedBy = verifier;
+    ret.verifiedAt = nowStamp();
+
+    // 1) Update stok sesuai keputusan QC (Karantina TERKUNCI vs Stok Layak Jual)
+    let finalSaleableStock = prod ? prod.stock : 0;
+    if (prod) {
+      if (isRestockGood) {
+        prod.stock = (prod.stock || 0) + ret.qty;
+        prod.status = computeProductStatus(prod);
+        finalSaleableStock = prod.stock;
+      } else {
+        prod.quarantinedReturnQty = (prod.quarantinedReturnQty || 0) + ret.qty;
+      }
+    }
+
+    // 2) Terbitkan Credit Note otomatis mengurangi piutang / pemakaian kredit outlet
+    if (outlet) {
+      outlet.creditUsed = Math.max(0, (outlet.creditUsed || 0) - (ret.creditNoteAmount || 0));
+      outlet.creditRemaining = Math.max(0, (outlet.creditLimit || 0) - outlet.creditUsed);
+      const ratio = outlet.creditLimit ? outlet.creditUsed / outlet.creditLimit : 0;
+      if (outlet.creditStatus !== 'Overdue' || outlet.creditUsed === 0) {
+        outlet.creditStatus = ratio >= 0.9 ? 'Perhatian' : 'Lancar';
+      }
+      if (Array.isArray(outlet.consignmentItems)) {
+        const ci = outlet.consignmentItems.find(c => c.sku === ret.sku);
+        if (ci) {
+          ci.remainingQty = Math.max(0, (ci.remainingQty || 0) - ret.qty);
+          ci.consignedQty = (ci.soldQty || 0) + ci.remainingQty;
+        }
+        outlet.consignmentTotalUnits = outlet.consignmentItems.reduce((s, c) => s + (c.remainingQty || 0), 0);
+      }
+    }
+
+    // 3) Catat ke Stock Ledger & Audit Log
+    const ledgerEntry = {
+      id: newLedgerId(),
+      timestamp: nowStamp(),
+      docRef: `${ret.id} / ${creditNoteNo}`,
+      skuName: ret.productName,
+      skuCode: ret.sku,
+      batch: ret.batch,
+      type: 'RETUR',
+      quantity: isRestockGood ? ret.qty : 0,
+      finalStock: finalSaleableStock,
+      operator: verifier,
+      operatorRole: isRestockGood ? 'QC Return → Layak Jual' : `KARANTINA CDOB (${ret.qty} unit dikunci)`,
+      hash: pseudoHash(`${ret.id}|${creditNoteNo}|${ret.sku}|${ret.qty}`)
+    };
+    state.ledger = [ledgerEntry, ...state.ledger];
+
+    recordAuditLog({
+      action: 'RETURN_VERIFIED_CREDIT_NOTE',
+      actor: verifier,
+      actorRole: (state.currentUser && state.currentUser.title) || 'Admin Gudang',
+      outletId: ret.outletId,
+      outletName: ret.outletName,
+      sku: ret.sku,
+      productName: ret.productName,
+      batch: ret.batch,
+      qty: ret.qty,
+      docRef: creditNoteNo,
+      details: `${isRestockGood ? 'Dikembalikan ke stok layak jual' : 'Masuk KARANTINA CDOB (terkunci)'} + Credit Note ${creditNoteNo} sebesar ${window.ArbaUtils ? window.ArbaUtils.formatRupiah(ret.creditNoteAmount) : ret.creditNoteAmount}`
+    });
+
+    showToast(`Retur ${ret.id} diverifikasi (${isRestockGood ? 'Layak Jual' : 'Karantina CDOB'}) & Credit Note ${creditNoteNo} diterbitkan!`, 'verified');
+    notify();
+    syncMutationToServer('VERIFY_RETURN', {
+      returnId: ret.id,
+      resolution,
+      creditNoteNo,
+      verifier,
+      ledgerEntry
+    }, `Verifikasi Retur ${ret.id} (${creditNoteNo})`);
+    return ret;
+  }
+
+  function markReturnDestroyedBap(returnId, { method, witnessName, bapNotes }) {
+    if (!Array.isArray(state.returns)) return null;
+    const ret = state.returns.find(r => r.id === returnId || r.clientUuid === returnId);
+    if (!ret) return null;
+
+    const actorName = (state.currentUser && state.currentUser.name) || 'Slamet Riadi';
+    const bapNo = ret.bapNo || `BAP-CDOB-${new Date().getFullYear()}-${String(Math.floor(100 + Math.random() * 900))}`;
+    ret.status = 'DESTROYED_BAP';
+    ret.bapNo = bapNo;
+    ret.destroyedAt = nowStamp();
+    ret.destroyedBy = actorName;
+    ret.destructionMethod = method || 'Insinerasi / Penghancuran Kemasan & Pengenceran Cairan (SOP CDOB Bab VIII)';
+    ret.witnessName = witnessName || 'apt. Dewi Lestari, S.Farm (QA / Saksi)';
+    ret.bapNotes = bapNotes || 'Barang karantina telah dimusnahkan sehingga tidak dapat bocor kembali ke pasar.';
+
+    const prod = findProduct(ret.sku, ret.productName);
+    if (prod && prod.quarantinedReturnQty) {
+      prod.quarantinedReturnQty = Math.max(0, prod.quarantinedReturnQty - ret.qty);
+    }
+
+    recordAuditLog({
+      action: 'CDOB_DESTRUCTION_BAP',
+      actor: actorName,
+      actorRole: (state.currentUser && state.currentUser.title) || 'QA & Gudang',
+      outletId: ret.outletId,
+      outletName: ret.outletName,
+      sku: ret.sku,
+      productName: ret.productName,
+      batch: ret.batch,
+      qty: ret.qty,
+      docRef: bapNo,
+      details: `Berita Acara Pemusnahan ${bapNo} untuk ${ret.qty} unit (${ret.destructionMethod}). Saksi: ${ret.witnessName}`
+    });
+
+    showToast(`Pemusnahan CDOB dicatat dengan nomor ${bapNo}!`, 'local_fire_department');
+    notify();
+    syncMutationToServer('DESTROY_RETURN_BAP', {
+      returnId: ret.id,
+      bapNo,
+      method: ret.destructionMethod,
+      witnessName: ret.witnessName,
+      bapNotes: ret.bapNotes,
+      destroyedBy: actorName
+    }, `BAP Pemusnahan ${bapNo} (${ret.productName})`);
+    return ret;
+  }
+
+  // ---------------------------------------------------------------------------
+  // IDE 5: Umur Piutang (AR Aging) & Penagihan Piutang Lapangan
+  // ---------------------------------------------------------------------------
+  function getArAgingReport() {
+    let d0_30 = 0;
+    let d31_60 = 0;
+    let d60_plus = 0;
+    let overdueOutletsCount = 0;
+    const rows = [];
+
+    (state.outlets || []).forEach(o => {
+      const balance = Number(o.creditUsed) || 0;
+      if (balance <= 0) return;
+
+      const lastOrderMs = getOutletLastOrderMs(o);
+      let ageDays = Math.max(1, Math.floor((Date.now() - lastOrderMs) / 86400000));
+      if (o.creditStatus === 'Overdue') {
+        ageDays = Math.max(ageDays, 62);
+        overdueOutletsCount++;
+      } else if (o.creditStatus === 'Perhatian') {
+        ageDays = Math.max(ageDays, 35);
+      }
+
+      let bucket = '0-30';
+      if (ageDays > 60) {
+        bucket = '>60';
+        d60_plus += balance;
+      } else if (ageDays > 30) {
+        bucket = '31-60';
+        d31_60 += balance;
+      } else {
+        d0_30 += balance;
+      }
+
+      rows.push({
+        outletId: o.id,
+        outletCode: o.code,
+        outletName: o.name,
+        city: o.cityName || o.city,
+        salesRep: o.salesRep,
+        picName: o.picName,
+        picPhone: o.picPhone,
+        terms: o.terms,
+        creditLimit: o.creditLimit || 0,
+        balance,
+        ageDays,
+        bucket,
+        creditStatus: o.creditStatus
+      });
+    });
+
+    rows.sort((a, b) => b.ageDays - a.ageDays || b.balance - a.balance);
+    return {
+      d0_30,
+      d31_60,
+      d60_plus,
+      totalReceivables: d0_30 + d31_60 + d60_plus,
+      overdueOutletsCount,
+      rows
+    };
+  }
+
+  function recordDebtCollection({ outletId, amount, method, referenceNo, notes, proofPhotoDataUrl, salesRep, gpsDistance }) {
+    const outlet = findOutlet(outletId);
+    const payAmount = Math.max(0, Math.floor(Number(amount) || 0));
+    if (!outlet || payAmount <= 0) {
+      showToast('Nominal penagihan harus lebih dari Rp 0', 'warning');
+      return null;
+    }
+
+    const appliedAmount = outlet.creditUsed > 0 ? Math.min(payAmount, outlet.creditUsed) : payAmount;
+    const prevStatus = outlet.creditStatus;
+    outlet.creditUsed = Math.max(0, (outlet.creditUsed || 0) - payAmount);
+    outlet.creditRemaining = Math.max(0, (outlet.creditLimit || 0) - outlet.creditUsed);
+
+    const ratio = outlet.creditLimit ? outlet.creditUsed / outlet.creditLimit : 0;
+    if (outlet.creditUsed === 0 || (outlet.creditStatus === 'Overdue' && ratio < 0.75) || ratio < 0.85) {
+      outlet.creditStatus = 'Lancar';
+    } else if (outlet.creditStatus !== 'Overdue') {
+      outlet.creditStatus = 'Perhatian';
+    }
+
+    const activeRep = salesRep || (state.currentUser && (state.currentUser.salesRepName || state.currentUser.name)) || state.currentSalesRep || 'Budi Santoso';
+    const colObj = {
+      id: `COL-${new Date().getFullYear()}-${String(Math.floor(100 + Math.random() * 900))}`,
+      clientUuid: `col-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      outletId: outlet.id,
+      outletName: outlet.name,
+      salesRep: activeRep,
+      amount: payAmount,
+      method: method || 'Transfer Bank',
+      referenceNo: referenceNo || `PAY-${Date.now().toString(36).toUpperCase().slice(-6)}`,
+      notes: notes || `Penagihan piutang oleh ${activeRep}`,
+      proofPhotoDataUrl: proofPhotoDataUrl || null,
+      collectedAt: nowStamp(),
+      collectedTimestamp: Date.now()
+    };
+
+    if (!Array.isArray(state.collections)) state.collections = [];
+    state.collections = [colObj, ...state.collections];
+
+    // Tambahkan ke uang tagihan sales jika tunai/lapangan
+    const activeLoad = (state.salesLoadings || []).find(l => l.salesRep === activeRep);
+    if (activeLoad) {
+      activeLoad.cashCollected = (activeLoad.cashCollected || 0) + payAmount;
+    }
+
+    recordAuditLog({
+      action: 'DEBT_COLLECTION',
+      actor: activeRep,
+      actorRole: (state.currentUser && state.currentUser.title) || 'Field Sales / Finance',
+      outletId: outlet.id,
+      outletName: outlet.name,
+      docRef: colObj.id,
+      details: `Pelunasan piutang ${window.ArbaUtils ? window.ArbaUtils.formatRupiah(payAmount) : payAmount} via ${colObj.method} (Ref: ${colObj.referenceNo}). Status kredit: ${prevStatus} → ${outlet.creditStatus} (Sisa piutang: ${window.ArbaUtils ? window.ArbaUtils.formatRupiah(outlet.creditUsed) : outlet.creditUsed})`
+    });
+
+    const visitLog = recordVisit({
+      salesRep: activeRep,
+      outletId: outlet.id,
+      outletName: outlet.name,
+      outcome: 'COLLECTION',
+      gpsDistance: gpsDistance !== undefined ? gpsDistance : null,
+      notes: `Penagihan ${window.ArbaUtils ? window.ArbaUtils.formatRupiah(payAmount) : payAmount} (${colObj.method})`
+    });
+
+    const unlockedMsg = prevStatus === 'Overdue' && outlet.creditStatus === 'Lancar'
+      ? ' — Status kredit Overdue otomatis TERBUKA kembali!'
+      : '';
+    showToast(
+      `Pelunasan ${window.ArbaUtils ? window.ArbaUtils.formatRupiah(appliedAmount) : appliedAmount} dari ${outlet.name} tercatat${unlockedMsg}`,
+      'payments'
+    );
+    notify();
+    syncMutationToServer('RECORD_COLLECTION', { id: colObj.id, clientUuid: colObj.clientUuid, collection: colObj, visitLog }, `Penagihan ${outlet.name} (${window.ArbaUtils ? window.ArbaUtils.formatRupiah(payAmount) : payAmount})`);
+    return colObj;
+  }
+
   // Initialize theme on load
   if (state.isDarkMode) {
     document.documentElement.classList.add('dark');
@@ -3029,6 +3607,13 @@ window.ArbaStore = (function() {
     validateOrderCompliance,
     getBatchRecallReport,
     quarantineBatch,
+    getSuggestedOrderForOutlet,
+    getDormantOutletsChurnReport,
+    submitProductReturn,
+    verifyProductReturn,
+    markReturnDestroyedBap,
+    getArAgingReport,
+    recordDebtCollection,
     submitFieldSalesOrder,
     logFieldVisit,
     setCurrentSalesRep,

@@ -35,6 +35,7 @@
     var products = appState.products;
     var ledger = appState.ledger;
     var auditLogs = appState.auditLogs || [];
+    var returnsList = appState.returns || [];
     var supplierPOs = appState.supplierPOs;
     var salesLoadings = appState.salesLoadings || [];
 
@@ -765,6 +766,108 @@
           </div>
         </section>
 
+        <!-- SECTION 2B: Siklus Retur Konsinyasi, Credit Note & Pemusnahan CDOB (BAP) (Ide 4) -->
+        <section class="flex flex-col gap-space-md bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <h2 class="font-headline-md text-headline-md text-on-surface font-bold text-lg">
+                  Siklus Retur Konsinyasi, Credit Note &amp; Karantina Pemusnahan CDOB
+                </h2>
+                <span class="badge badge-warning">
+                  ${returnsList.filter(function (r) { return r.status === 'PENDING_QC'; }).length} Menunggu QC Gudang
+                </span>
+                <span class="badge badge-danger">
+                  ${returnsList.filter(function (r) { return r.status === 'QUARANTINED_CREDIT_NOTE'; }).length} Siap BAP Pemusnahan
+                </span>
+              </div>
+              <p class="font-body-sm text-body-sm text-on-surface-variant text-xs mt-0.5">
+                Barang retur rusak/Near-ED otomatis dikunci di Ruang Karantina (tidak tercampur stok layak jual), memotong piutang apotek via Credit Note, dan dapat dicetak Berita Acara Pemusnahan (BAP) CDOB.
+              </p>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto rounded-xl border border-border-subtle/30">
+            <table class="w-full text-left text-xs">
+              <thead>
+                <tr class="bg-surface-container-low/60 text-on-surface-variant font-label-sm uppercase tracking-wider">
+                  <th class="py-2.5 px-3">ID Retur &amp; Waktu</th>
+                  <th class="py-2.5 px-3">Outlet &amp; Sales</th>
+                  <th class="py-2.5 px-3">SKU, Batch &amp; Qty</th>
+                  <th class="py-2.5 px-3">Alasan &amp; Kondisi</th>
+                  <th class="py-2.5 px-3">Credit Note &amp; Status</th>
+                  <th class="py-2.5 px-3 text-right">Aksi QC / CDOB</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border-subtle/30">
+                ${returnsList.length === 0 ? `
+                  <tr>
+                    <td colspan="6" class="py-6 text-center text-on-surface-variant text-xs">Belum ada pengajuan retur barang dari lapangan.</td>
+                  </tr>
+                ` : returnsList.map(function (ret) {
+                  var stBadge = 'badge-warning';
+                  var stLabel = 'Menunggu QC Gudang';
+                  if (ret.status === 'QUARANTINED_CREDIT_NOTE') {
+                    stBadge = 'badge-danger';
+                    stLabel = 'Karantina CDOB (Terkunci)';
+                  } else if (ret.status === 'DESTROYED_BAP') {
+                    stBadge = 'badge-primary';
+                    stLabel = 'Dimusnahkan (' + (ret.bapNo || 'BAP') + ')';
+                  } else if (ret.status === 'RESTOCKED_GOOD') {
+                    stBadge = 'badge-success';
+                    stLabel = 'Layak Jual (Restock)';
+                  }
+                  return `
+                    <tr class="hover:bg-surface-container-low/40 transition-colors">
+                      <td class="py-2.5 px-3 whitespace-nowrap">
+                        <div class="font-mono font-bold text-on-surface">${window.ArbaUtils.escapeHtml(ret.id)}</div>
+                        <div class="text-[10px] text-on-surface-variant">${window.ArbaUtils.escapeHtml(ret.createdAt || '-')}</div>
+                      </td>
+                      <td class="py-2.5 px-3">
+                        <div class="font-semibold text-on-surface">${window.ArbaUtils.escapeHtml(ret.outletName)}</div>
+                        <div class="text-[10px] text-on-surface-variant">Sales: ${window.ArbaUtils.escapeHtml(ret.salesRep)}</div>
+                      </td>
+                      <td class="py-2.5 px-3">
+                        <div class="font-semibold text-on-surface">${window.ArbaUtils.escapeHtml(ret.productName)}</div>
+                        <div class="font-mono text-[10px] text-on-surface-variant">${window.ArbaUtils.escapeHtml(ret.batch)} · <b>${ret.qty} unit</b></div>
+                      </td>
+                      <td class="py-2.5 px-3 max-w-[240px]">
+                        <div class="font-semibold text-rose-700 text-[11px]">${window.ArbaUtils.escapeHtml(ret.reason)}</div>
+                        <div class="text-[10px] text-on-surface-variant">${window.ArbaUtils.escapeHtml(ret.conditionNote || '-')}</div>
+                      </td>
+                      <td class="py-2.5 px-3">
+                        <span class="badge ${stBadge}">${stLabel}</span>
+                        <div class="font-mono text-[10px] text-on-surface mt-1">
+                          ${ret.creditNoteNo ? `CN: <b>${window.ArbaUtils.escapeHtml(ret.creditNoteNo)}</b> · ` : ''}${window.ArbaUtils.formatRupiah(ret.creditNoteAmount || 0)}
+                        </div>
+                      </td>
+                      <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                        ${ret.status === 'PENDING_QC' ? `
+                          <div class="flex items-center justify-end gap-1">
+                            <button type="button" class="btn-verify-ret-quarantine px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer border-0" data-ret-id="${window.ArbaUtils.escapeHtml(ret.id)}">
+                              Karantina &amp; CN
+                            </button>
+                            <button type="button" class="btn-verify-ret-good px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer border-0" data-ret-id="${window.ArbaUtils.escapeHtml(ret.id)}">
+                              Layak Jual
+                            </button>
+                          </div>
+                        ` : (ret.status === 'QUARANTINED_CREDIT_NOTE' || ret.status === 'DESTROYED_BAP') ? `
+                          <button type="button" class="btn-open-bap-modal px-2.5 py-1 rounded-lg bg-primary hover:bg-primary-container text-white text-[10px] font-bold cursor-pointer border-0 inline-flex items-center gap-1" data-ret-id="${window.ArbaUtils.escapeHtml(ret.id)}">
+                            <span class="material-symbols-outlined text-[13px]">local_fire_department</span>
+                            <span>${ret.status === 'DESTROYED_BAP' ? 'Lihat / Cetak BAP' : 'Proses &amp; Cetak BAP'}</span>
+                          </button>
+                        ` : `
+                          <span class="text-[10px] text-emerald-700 font-semibold">Selesai QC</span>
+                        `}
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
         <!-- SECTION 3: Audit Log Terpisah (Pelacakan Siklus Hidup Barang & Jejak Audit CDOB/BPOM) -->
         <section class="flex flex-col gap-space-md bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40">
           <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -809,6 +912,11 @@
                 <option value="ORDER_DELIVERED" ${state.activeAuditFilter === 'ORDER_DELIVERED' ? 'selected' : ''}>Terkirim / POD Armada</option>
                 <option value="ORDER_REJECTED" ${state.activeAuditFilter === 'ORDER_REJECTED' ? 'selected' : ''}>Order Ditolak / Retur</option>
                 <option value="BATCH_RECALL_QUARANTINE" ${state.activeAuditFilter === 'BATCH_RECALL_QUARANTINE' ? 'selected' : ''}>Karantina / Batch Recall</option>
+                <option value="RETURN_REQUESTED" ${state.activeAuditFilter === 'RETURN_REQUESTED' ? 'selected' : ''}>Pengajuan Retur Lapangan</option>
+                <option value="RETURN_VERIFIED_CREDIT_NOTE" ${state.activeAuditFilter === 'RETURN_VERIFIED_CREDIT_NOTE' ? 'selected' : ''}>Verifikasi Retur &amp; Credit Note</option>
+                <option value="CDOB_DESTRUCTION_BAP" ${state.activeAuditFilter === 'CDOB_DESTRUCTION_BAP' ? 'selected' : ''}>Pemusnahan CDOB (BAP)</option>
+                <option value="DEBT_COLLECTION" ${state.activeAuditFilter === 'DEBT_COLLECTION' ? 'selected' : ''}>Penagihan Piutang Lapangan</option>
+                <option value="GEOFENCE_ALERT" ${state.activeAuditFilter === 'GEOFENCE_ALERT' ? 'selected' : ''}>Alert Geofence &gt;200m</option>
               </select>
             </div>
           </div>
@@ -837,8 +945,9 @@
                   if (al.action === 'INBOUND_BATCH') actStyle = 'background:#dcfce7; color:#166534;';
                   else if (al.action === 'ORDER_CREATED' || al.action === 'ORDER_APPROVED') actStyle = 'background:#ccfbf1; color:#0f766e;';
                   else if (al.action === 'NEAR_EXPIRY_OVERRIDE' || al.action === 'ORDER_NEAR_ED_HELD') actStyle = 'background:#fef3c7; color:#92400e;';
-                  else if (al.action === 'ORDER_REJECTED' || al.action === 'BATCH_RECALL_QUARANTINE') actStyle = 'background:#ffe4e6; color:#9f1239;';
-                  else if (al.action === 'ORDER_DELIVERED') actStyle = 'background:#dbeafe; color:#1e40af;';
+                  else if (al.action === 'ORDER_REJECTED' || al.action === 'BATCH_RECALL_QUARANTINE' || al.action === 'GEOFENCE_ALERT' || al.action === 'CDOB_DESTRUCTION_BAP') actStyle = 'background:#ffe4e6; color:#9f1239;';
+                  else if (al.action === 'ORDER_DELIVERED' || al.action === 'DEBT_COLLECTION' || al.action === 'RETURN_VERIFIED_CREDIT_NOTE') actStyle = 'background:#dbeafe; color:#1e40af;';
+                  else if (al.action === 'RETURN_REQUESTED') actStyle = 'background:#fef3c7; color:#92400e;';
                   return `
                     <tr class="hover:bg-surface-container-low/40 transition-colors">
                       <td class="py-2.5 px-3 whitespace-nowrap">
@@ -1047,6 +1156,27 @@
       btn.addEventListener('click', function () {
         var loadId = btn.getAttribute('data-load-id');
         openReconcileLoadingModal(loadId);
+      });
+    });
+
+    // Siklus Retur Konsinyasi, Credit Note & BAP Pemusnahan CDOB (Ide 4)
+    container.querySelectorAll('.btn-verify-ret-quarantine').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var retId = btn.getAttribute('data-ret-id');
+        window.ArbaStore.verifyProductReturn(retId, 'QUARANTINE_CREDIT_NOTE');
+      });
+    });
+    container.querySelectorAll('.btn-verify-ret-good').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var retId = btn.getAttribute('data-ret-id');
+        window.ArbaStore.verifyProductReturn(retId, 'RESTOCK_GOOD');
+      });
+    });
+    container.querySelectorAll('.btn-open-bap-modal').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var retId = btn.getAttribute('data-ret-id');
+        var ret = (window.ArbaStore.getState().returns || []).find(function (r) { return r.id === retId; });
+        if (ret) openBapDestructionModal(ret);
       });
     });
 
@@ -1828,6 +1958,122 @@
     `;
 
     window.ArbaApp.openModal(modalHtml);
+  }
+
+  // Modal Berita Acara Pemusnahan (BAP) Obat/Herbal CDOB BPOM (Ide 4)
+  function openBapDestructionModal(ret) {
+    var bapNumber = ret.bapNo || `BAP-CDOB-${new Date().getFullYear()}-${String(Math.floor(100 + Math.random() * 900))}`;
+    var isDone = ret.status === 'DESTROYED_BAP';
+
+    var modalHtml = `
+      <div class="modal-dialog max-w-2xl">
+        <div class="modal-header">
+          <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-rose-600 text-[24px]">local_fire_department</span>
+            <h3 class="modal-title">Berita Acara Pemusnahan (BAP) Produk CDOB BPOM</h3>
+          </div>
+          <button class="icon-btn" onclick="window.ArbaApp.closeModal()">
+            <span class="material-symbols-outlined text-[20px]">close</span>
+          </button>
+        </div>
+
+        <div class="modal-body text-xs space-y-3">
+          <div class="p-4 bg-white rounded-xl border border-slate-300 text-slate-900 space-y-3">
+            <div class="text-center border-b border-slate-300 pb-2">
+              <div class="font-bold text-sm uppercase">CV ARBA'IN SOLO RAYA — GUDANG SENTRAL KARTASURA</div>
+              <div class="text-[11px] font-bold text-rose-700 mt-0.5">BERITA ACARA PEMUSNAHAN BARANG KARANTINA (STANDAR CDOB BAB VIII)</div>
+              <div class="font-mono text-[11px] text-slate-600 mt-0.5">No. Dokumen: <b>${window.ArbaUtils.escapeHtml(bapNumber)}</b> • Ref Retur: <b>${window.ArbaUtils.escapeHtml(ret.id)}</b> • Credit Note: <b>${window.ArbaUtils.escapeHtml(ret.creditNoteNo || '-')}</b></div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 text-[11px] bg-slate-50 p-2.5 rounded border border-slate-200">
+              <div><b>Asal Outlet:</b> ${window.ArbaUtils.escapeHtml(ret.outletName)}</div>
+              <div><b>Tanggal Proses:</b> ${window.ArbaUtils.escapeHtml(ret.destroyedAt || new Date().toLocaleDateString('id-ID'))}</div>
+              <div><b>Produk &amp; SKU:</b> ${window.ArbaUtils.escapeHtml(ret.productName)} (${window.ArbaUtils.escapeHtml(ret.sku)})</div>
+              <div><b>Batch &amp; Kuantitas:</b> ${window.ArbaUtils.escapeHtml(ret.batch)} • <b>${ret.qty} Unit</b></div>
+              <div><b>Nilai Credit Note:</b> ${window.ArbaUtils.formatRupiah(ret.creditNoteAmount || 0)}</div>
+              <div><b>Alasan Karantina:</b> ${window.ArbaUtils.escapeHtml(ret.reason)}</div>
+            </div>
+
+            ${isDone ? `
+              <div class="p-2.5 rounded bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-900 space-y-1">
+                <div><b>Metode Pemusnahan:</b> ${window.ArbaUtils.escapeHtml(ret.destructionMethod || '-')}</div>
+                <div><b>Saksi QA / Apoteker:</b> ${window.ArbaUtils.escapeHtml(ret.witnessName || '-')}</div>
+                <div><b>Catatan Audit:</b> ${window.ArbaUtils.escapeHtml(ret.bapNotes || '-')}</div>
+              </div>
+            ` : `
+              <div class="space-y-2">
+                <div class="space-y-1">
+                  <label class="font-semibold text-slate-800 block">Metode Pemusnahan CDOB</label>
+                  <select id="bap-method" class="w-full p-2 rounded border border-slate-300 bg-white text-slate-900 text-xs">
+                    <option value="Insinerasi &amp; Penghancuran Kemasan Primer (SOP CDOB Bab VIII)">Insinerasi &amp; Penghancuran Kemasan Primer (SOP CDOB Bab VIII)</option>
+                    <option value="Pengenceran Cairan Herbal &amp; Penimbunan Limbah Non-B3">Pengenceran Cairan Herbal &amp; Penimbunan Limbah Non-B3</option>
+                    <option value="Pengembalian ke Pabrik Prinsipal untuk Pemusnahan Terpusat">Pengembalian ke Pabrik Prinsipal untuk Pemusnahan Terpusat</option>
+                  </select>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div class="space-y-1">
+                    <label class="font-semibold text-slate-800 block">Nama Saksi (QA / Apoteker)</label>
+                    <input id="bap-witness" type="text" value="apt. Dewi Lestari, S.Farm" class="w-full p-2 rounded border border-slate-300 bg-white text-slate-900 text-xs" />
+                  </div>
+                  <div class="space-y-1">
+                    <label class="font-semibold text-slate-800 block">Catatan Berita Acara</label>
+                    <input id="bap-notes" type="text" value="Kemasan dirusak agar tidak disalahgunakan kembali." class="w-full p-2 rounded border border-slate-300 bg-white text-slate-900 text-xs" />
+                  </div>
+                </div>
+              </div>
+            `}
+
+            <div class="pt-3 border-t border-slate-300 grid grid-cols-2 gap-4 text-center text-[10px] text-slate-600">
+              <div>
+                <div>Pelaksana Gudang / Penanggung Jawab</div>
+                <div class="mt-6 font-bold text-slate-900">${window.ArbaUtils.escapeHtml(ret.destroyedBy || ret.verifiedBy || 'Slamet Riadi')}</div>
+              </div>
+              <div>
+                <div>Saksi QA / Pengawas CDOB</div>
+                <div class="mt-6 font-bold text-slate-900">${window.ArbaUtils.escapeHtml(ret.witnessName || 'apt. Dewi Lestari, S.Farm')}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="window.ArbaApp.closeModal()">Tutup</button>
+          ${isDone ? `
+            <button type="button" onclick="window.print()" class="btn btn-primary">
+              <span class="material-symbols-outlined text-[16px]">print</span>
+              <span>Cetak Berita Acara (BAP)</span>
+            </button>
+          ` : `
+            <button type="button" id="btn-confirm-destroy-bap" class="btn btn-primary">
+              <span class="material-symbols-outlined text-[16px]">verified</span>
+              <span>Sahkan Pemusnahan &amp; Cetak BAP</span>
+            </button>
+          `}
+        </div>
+      </div>
+    `;
+
+    window.ArbaApp.openModal(modalHtml);
+
+    if (!isDone) {
+      setTimeout(function () {
+        var btnConfirm = document.getElementById('btn-confirm-destroy-bap');
+        if (btnConfirm) {
+          btnConfirm.onclick = function () {
+            var methodEl = document.getElementById('bap-method');
+            var witnessEl = document.getElementById('bap-witness');
+            var notesEl = document.getElementById('bap-notes');
+            window.ArbaStore.markReturnDestroyedBap(ret.id, {
+              method: methodEl ? methodEl.value : undefined,
+              witnessName: witnessEl ? witnessEl.value.trim() : undefined,
+              bapNotes: notesEl ? notesEl.value.trim() : undefined
+            });
+            window.print();
+            window.ArbaApp.closeModal();
+          };
+        }
+      }, 30);
+    }
   }
 
   window.ArbaViews.renderInventoryLedger = renderInventoryLedger;
