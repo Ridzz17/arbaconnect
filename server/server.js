@@ -410,18 +410,46 @@ async function callGeminiChatApi({ apiKey, model, message, history, erpContext, 
     JSON.stringify(erpContext)
   ].join('\n');
 
-  const contents = [];
+  const rawTurns = [];
   (Array.isArray(history) ? history : []).forEach((h) => {
     if (!h || !h.content) return;
-    contents.push({
+    const text = String(h.content).trim().slice(0, 1500);
+    if (!text) return;
+    rawTurns.push({
       role: h.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: String(h.content).slice(0, 1500) }]
+      text
     });
   });
-  contents.push({
+  rawTurns.push({
     role: 'user',
-    parts: [{ text: String(message) }]
+    text: String(message || '').trim().slice(0, 1500)
   });
+
+  // Gemini mengharuskan turn pertama adalah 'user' dan bergantian 'user' <-> 'model'
+  while (rawTurns.length > 1 && rawTurns[0].role === 'model') {
+    rawTurns.shift();
+  }
+  const contents = [];
+  rawTurns.forEach((turn) => {
+    if (!turn.text) return;
+    const last = contents[contents.length - 1];
+    if (last && last.role === turn.role) {
+      last.parts[0].text += '\n\n' + turn.text;
+    } else {
+      contents.push({
+        role: turn.role,
+        parts: [{ text: turn.text }]
+      });
+    }
+  });
+
+  const generationConfig = {
+    temperature: 0.35,
+    maxOutputTokens: 1200
+  };
+  if (/gemini-2\.5/i.test(safeModel)) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
 
   const res = await fetch(endpoint, {
     method: 'POST',
@@ -429,10 +457,7 @@ async function callGeminiChatApi({ apiKey, model, message, history, erpContext, 
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemText }] },
       contents,
-      generationConfig: {
-        temperature: 0.35,
-        maxOutputTokens: 900
-      }
+      generationConfig
     })
   });
 
@@ -4177,14 +4202,26 @@ const server = http.createServer(async (req, res) => {
             }, req);
           }
         } catch (aiErr) {
-          console.warn('[ArbaCopilot] Gemini API fallback ke Local Engine:', aiErr.message);
+          const errMsg = String((aiErr && aiErr.message) || '');
+          let fallbackReason = 'Koneksi ke Gemini API terganggu';
+          if (/429|RESOURCE_EXHAUSTED/i.test(errMsg)) {
+            fallbackReason = 'Limit/Kuota Gemini tercapai (HTTP 429)';
+          } else if (/403|API_KEY_INVALID|PERMISSION_DENIED/i.test(errMsg)) {
+            fallbackReason = 'API Key Gemini tidak valid / belum aktif';
+          } else if (/404|NOT_FOUND/i.test(errMsg)) {
+            fallbackReason = `Model Gemini tidak ditemukan (${geminiModel})`;
+          } else if (/400|INVALID_ARGUMENT/i.test(errMsg)) {
+            fallbackReason = 'Format request ditolak Gemini (HTTP 400)';
+          }
+          console.warn('[ArbaCopilot] Gemini API fallback ke Local Engine:', errMsg);
           const fallbackText = generateLocalServerAiReply(userMessage, state, auth.user, erpContext);
           return sendJson(res, 200, {
             status: 'ok',
             mode: 'local-fallback',
             model: 'arba-local-erp',
+            fallbackReason,
             reply: fallbackText,
-            note: 'Beralih otomatis ke ArbaCopilot Lokal (koneksi/kuota Gemini sedang tidak tersedia).'
+            note: 'Beralih otomatis ke ArbaCopilot Lokal (' + fallbackReason + ').'
           }, req);
         }
       }

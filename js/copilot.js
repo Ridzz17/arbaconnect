@@ -9,6 +9,7 @@
   var isSending = false;
   var activeModeLabel = 'Hybrid Lokal';
   var lastRenderedRole = null;
+  var lastUserId = null;
   var messages = [];
 
   var ROLE_QUICK_PROMPTS = {
@@ -81,6 +82,7 @@
       var line = lines[i];
       var formatted = line
         .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/\*([^*\n]+)\*/g, '<em>$1</em>')
         .replace(/`([^`]+)`/g, '<code>$1</code>');
 
       if (/^\s*[-*]\s+/.test(line)) {
@@ -209,6 +211,7 @@
     var userName = (state && state.currentUser && state.currentUser.name) || 'Rekan Tim';
     messages.push({
       role: 'assistant',
+      isWelcome: true,
       text: 'Halo **' + userName + '**! Saya **ArbaCopilot**, asisten AI operasional ArbaConnect ERP.\n\nPilih *Quick Prompt* di atas atau ketik pertanyaan bebas seputar stok FEFO, piutang, retur CDOB, draf WhatsApp, maupun pertanyaan umum.',
       mode: activeModeLabel
     });
@@ -402,9 +405,13 @@
 
     var st = window.ArbaStore ? window.ArbaStore.getState() : { isOnline: false };
     var isHttp = typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol);
-    var historyPayload = messages.slice(-9, -1).map(function (m) {
-      return { role: m.role, content: m.text };
-    });
+    var historyPayload = messages
+      .slice(-9, -1)
+      .filter(function (m) { return !m.isWelcome; })
+      .map(function (m) { return { role: m.role, content: m.text }; });
+    while (historyPayload.length > 0 && historyPayload[0].role === 'assistant') {
+      historyPayload.shift();
+    }
 
     if (st.isOnline && isHttp && typeof fetch === 'function') {
       try {
@@ -430,7 +437,10 @@
             activeModeLabel = data.mode === 'gemini-ai'
               ? 'Gemini AI'
               : (data.mode === 'local-fallback' ? 'Fallback Lokal' : 'Hybrid Lokal');
-            messages.push({ role: 'assistant', text: data.reply, mode: activeModeLabel });
+            var msgModeMeta = data.fallbackReason
+              ? activeModeLabel + ' · ' + data.fallbackReason
+              : activeModeLabel;
+            messages.push({ role: 'assistant', text: data.reply, mode: msgModeMeta });
             isSending = false;
             render();
             return;
@@ -468,10 +478,25 @@
     var root = ensureContainer();
     if (!state || !state.currentUser) {
       isOpen = false;
+      isSending = false;
+      messages = [];
+      lastUserId = null;
+      lastRenderedRole = null;
+      activeModeLabel = 'Hybrid Lokal';
       root.innerHTML = '';
       return;
     }
+    var currentUid = state.currentUser.id || state.currentUser.username || state.currentUser.name;
     var nextRole = getActiveRole(state);
+    if (currentUid !== lastUserId) {
+      messages = [];
+      isSending = false;
+      lastUserId = currentUid;
+      lastRenderedRole = nextRole;
+      activeModeLabel = 'Hybrid Lokal';
+      render();
+      return;
+    }
     if (!root.innerHTML || nextRole !== lastRenderedRole) {
       render();
     }
