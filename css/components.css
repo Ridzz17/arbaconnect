@@ -870,3 +870,39 @@
   }
 }
 
+.arba-copilot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+  padding-top: 0.45rem;
+  border-top: 1px dashed var(--color-border-subtle);
+}
+
+.btn-copilot-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.32rem 0.6rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--color-primary);
+  background-color: rgba(0, 92, 85, 0.08);
+  color: var(--color-primary);
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.btn-copilot-nav:hover {
+  background-color: var(--color-primary);
+  color: #ffffff;
+}
+
+.arba-copilot-target-highlight {
+  outline: 2px solid var(--color-primary) !important;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px rgba(0, 92, 85, 0.14) !important;
+  transition: outline 0.25s ease, box-shadow 0.25s ease;
+}
+

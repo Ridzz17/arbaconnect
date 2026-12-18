@@ -250,7 +250,7 @@
           var aging = window.ArbaStore.getArAgingReport ? window.ArbaStore.getArAgingReport() : null;
           if (!aging || aging.rows.length === 0) return '';
           return `
-            <div class="bg-surface-container-lowest p-4 rounded-xl border border-border-subtle/60 flex flex-col gap-3">
+            <div id="sec-crm-aging" class="bg-surface-container-lowest p-4 rounded-xl border border-border-subtle/60 flex flex-col gap-3">
               <div class="flex flex-col md:flex-row md:items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
                   <span class="material-symbols-outlined text-amber-600 text-[20px]">account_balance_wallet</span>

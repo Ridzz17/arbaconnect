@@ -232,7 +232,7 @@
         </div>
 
         <!-- Section 2A: Peringatan Stok & Kedaluwarsa -->
-        <div class="bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col gap-4">
+        <div id="sec-exec-rop-fefo" class="bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col gap-4">
           <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-2 border-b border-border-subtle/50">
             <h2 class="font-title-sm text-title-sm text-on-surface font-bold">
               Peringatan Stok &amp; Kedaluwarsa
@@ -528,7 +528,7 @@
         </div>
 
         <!-- Section 2D: Radar Apotek Dingin (Churn Alert) & Umur Piutang (AR Aging) + Kontrol CDOB -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg">
+        <div id="sec-exec-churn-aging" class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg">
           <!-- Kiri (7 Kolom): Radar Apotek Dingin (Churn Alert - Ide 3) -->
           <div class="lg:col-span-7 bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col gap-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -655,7 +655,7 @@
         </div>
 
         <!-- Section 3: Live Operations Table (PWA Stream) -->
-        <div class="bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col gap-space-md">
+        <div id="sec-exec-stream" class="bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col gap-space-md">
           <!-- Header of Stream -->
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm">
             <div class="flex items-center gap-3">

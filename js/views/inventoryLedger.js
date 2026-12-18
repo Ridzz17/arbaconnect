@@ -623,7 +623,7 @@
         </section>
 
         <!-- SECTION 2: Stock Ledger Audit Log (Immutable Transaction Ledger) -->
-        <section class="flex flex-col gap-space-md bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40">
+        <section id="sec-inv-ledger" class="flex flex-col gap-space-md bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40">
           <div class="flex flex-col md:flex-row md:items-center justify-between gap-space-md">
             <div>
               <div class="flex items-center gap-2">
@@ -767,7 +767,7 @@
         </section>
 
         <!-- SECTION 2B: Siklus Retur Konsinyasi, Credit Note & Pemusnahan CDOB (BAP) (Ide 4) -->
-        <section class="flex flex-col gap-space-md bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40">
+        <section id="sec-inv-returns" class="flex flex-col gap-space-md bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40">
           <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
               <div class="flex items-center gap-2 flex-wrap">
@@ -869,7 +869,7 @@
         </section>
 
         <!-- SECTION 3: Audit Log Terpisah (Pelacakan Siklus Hidup Barang & Jejak Audit CDOB/BPOM) -->
-        <section class="flex flex-col gap-space-md bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40">
+        <section id="sec-inv-audit" class="flex flex-col gap-space-md bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40">
           <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
               <div class="flex items-center gap-2 flex-wrap">

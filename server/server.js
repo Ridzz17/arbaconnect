@@ -433,6 +433,21 @@ async function callGeminiChatApi({ apiKey, model, message, history, erpContext, 
     '1. Jawab pertanyaan operasional ERP HANYA berdasarkan data JSON erpContext berikut. Jangan pernah mengarang angka stok, nomor batch, atau nilai piutang.',
     '2. Anda juga dapat menjawab pertanyaan umum (CDOB BPOM, strategi distribusi herbal, draf pesan WhatsApp, atau diskusi bisnis umum) secara ringkas, ramah, dan terstruktur dalam Bahasa Indonesia.',
     '3. Gunakan format Markdown ringkas (poin bullet dan cetak tebal) agar mudah dibaca di drawer widget.',
+    '4. Jika pengguna meminta diarahkan ke halaman/bagian tertentu atau jawaban Anda relevan dengan halaman aplikasi, tambahkan 1-2 tag navigasi di paling akhir jawaban dengan format persis:',
+    '[[NAV:path|sectionId|Label Tombol]]',
+    'Daftar path|sectionId yang valid:',
+    '- executive-dashboard|sec-exec-rop-fefo|Buka Alarm ROP & FEFO',
+    '- executive-dashboard|sec-exec-churn-aging|Buka Radar Apotek Dingin & AR Aging',
+    '- executive-dashboard|sec-exec-stream|Buka Aliran Order Live',
+    '- inventory-stock-ledger|sec-inv-returns|Buka Retur & BAP CDOB',
+    '- inventory-stock-ledger|sec-inv-ledger|Buka Buku Besar Stok',
+    '- inventory-stock-ledger|sec-inv-audit|Buka Audit Log Terpisah',
+    '- b2b-crm-directory|sec-crm-aging|Buka Umur Piutang & CRM',
+    '- order-approval-queue||Buka Verifikasi Order',
+    '- field-sales-pwa-preview||Buka Field Sales PWA',
+    '- user-management||Buka Manajemen Pengguna',
+    '- user-profile-settings||Buka Pengaturan Profil',
+    'Jangan pernah mengarang path di luar daftar tersebut.',
     '',
     'DATA LIVE ERP (JSON):',
     JSON.stringify(erpContext)
@@ -593,6 +608,79 @@ async function callGeminiWithFallback({ apiKey, primaryModel, message, history, 
   }
 
   throw lastErr || new Error('Semua kandidat model Gemini gagal merespons');
+}
+
+const VALID_COPILOT_ROUTES = new Set([
+  'executive-dashboard',
+  'inventory-stock-ledger',
+  'b2b-crm-directory',
+  'order-approval-queue',
+  'field-sales-pwa-preview',
+  'user-management',
+  'user-profile-settings'
+]);
+
+function filterNavActionsForUser(actions, user) {
+  const perms = (user && user.role === 'super-admin')
+    ? Array.from(VALID_COPILOT_ROUTES)
+    : (Array.isArray(user && user.permissions) ? user.permissions : Array.from(VALID_COPILOT_ROUTES));
+  const seen = new Set();
+  return (Array.isArray(actions) ? actions : []).filter((a) => {
+    if (!a || !VALID_COPILOT_ROUTES.has(a.path)) return false;
+    if (!perms.includes(a.path)) return false;
+    const key = `${a.path}|${a.sectionId || ''}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 3);
+}
+
+function extractNavActionsFromReply(rawText, userMessage, user) {
+  const actions = [];
+  const cleanReply = String(rawText || '').replace(/\[\[NAV:([^\]]+)\]\]/g, (_, inner) => {
+    const parts = inner.split('|');
+    const path = String(parts[0] || '').trim();
+    const sectionId = String(parts[1] || '').trim();
+    const label = String(parts[2] || '').trim() || 'Buka Halaman';
+    if (VALID_COPILOT_ROUTES.has(path)) {
+      actions.push({ path, sectionId, label });
+    }
+    return '';
+  }).trim();
+
+  if (actions.length === 0) {
+    const q = `${userMessage || ''} ${cleanReply}`.toLowerCase();
+    if (/retur|bap|karantina|credit note/i.test(q)) {
+      actions.push({ path: 'inventory-stock-ledger', sectionId: 'sec-inv-returns', label: 'Buka Retur & BAP CDOB' });
+    } else if (/audit log|jejak barang|traceability/i.test(q)) {
+      actions.push({ path: 'inventory-stock-ledger', sectionId: 'sec-inv-audit', label: 'Buka Audit Log Terpisah' });
+    } else if (/rop|stok|gudang|buku besar|fefo|near-ed/i.test(q)) {
+      actions.push({ path: 'inventory-stock-ledger', sectionId: 'sec-inv-ledger', label: 'Buka Stok & Buku Besar' });
+    }
+    if (/piutang|overdue|aging|kredit|crm|outlet/i.test(q)) {
+      actions.push({ path: 'b2b-crm-directory', sectionId: 'sec-crm-aging', label: 'Buka Umur Piutang & CRM' });
+    }
+    if (/churn|dingin|dasbor|briefing|omset/i.test(q)) {
+      actions.push({ path: 'executive-dashboard', sectionId: 'sec-exec-churn-aging', label: 'Buka Dasbor & Radar Churn' });
+    }
+    if (/verifikasi|faktur|order pending|geofence/i.test(q)) {
+      actions.push({ path: 'order-approval-queue', sectionId: '', label: 'Buka Verifikasi Order' });
+    }
+    if (/pwa|sales lapangan|check-in|saran order/i.test(q)) {
+      actions.push({ path: 'field-sales-pwa-preview', sectionId: '', label: 'Buka Field Sales PWA' });
+    }
+    if (/manajemen user|kelola user|pengguna|akun/i.test(q)) {
+      actions.push({ path: 'user-management', sectionId: '', label: 'Buka Manajemen Pengguna' });
+    }
+    if (/profil|ganti password|2fa/i.test(q)) {
+      actions.push({ path: 'user-profile-settings', sectionId: '', label: 'Buka Pengaturan Profil' });
+    }
+  }
+
+  return {
+    reply: cleanReply,
+    actions: filterNavActionsForUser(actions, user)
+  };
 }
 
 function generateLocalServerAiReply(message, state, user, erpContext) {
@@ -4370,12 +4458,14 @@ const server = http.createServer(async (req, res) => {
             user: auth.user
           });
           if (geminiReply && geminiReply.text) {
-            appendUserAiChatTurn(auth.user.id, userMessage, geminiReply.text, 'Gemini AI');
+            const parsedGem = extractNavActionsFromReply(geminiReply.text, userMessage, auth.user);
+            appendUserAiChatTurn(auth.user.id, userMessage, parsedGem.reply, 'Gemini AI');
             return sendJson(res, 200, {
               status: 'ok',
               mode: 'gemini-ai',
               model: geminiReply.modelUsed,
-              reply: geminiReply.text,
+              reply: parsedGem.reply,
+              actions: parsedGem.actions,
               usage: geminiReply.usage || null
             }, req);
           }
@@ -4395,25 +4485,29 @@ const server = http.createServer(async (req, res) => {
           }
           console.warn('[ArbaCopilot] Gemini API fallback ke Local Engine:', errMsg);
           const fallbackText = generateLocalServerAiReply(userMessage, state, auth.user, erpContext);
-          appendUserAiChatTurn(auth.user.id, userMessage, fallbackText, 'Fallback Lokal · ' + fallbackReason);
+          const parsedFb = extractNavActionsFromReply(fallbackText, userMessage, auth.user);
+          appendUserAiChatTurn(auth.user.id, userMessage, parsedFb.reply, 'Fallback Lokal · ' + fallbackReason);
           return sendJson(res, 200, {
             status: 'ok',
             mode: 'local-fallback',
             model: 'arba-local-erp',
             fallbackReason,
-            reply: fallbackText,
+            reply: parsedFb.reply,
+            actions: parsedFb.actions,
             note: 'Beralih otomatis ke ArbaCopilot Lokal (' + fallbackReason + ').'
           }, req);
         }
       }
 
       const localText = generateLocalServerAiReply(userMessage, state, auth.user, erpContext);
-      appendUserAiChatTurn(auth.user.id, userMessage, localText, 'Hybrid Lokal');
+      const parsedLoc = extractNavActionsFromReply(localText, userMessage, auth.user);
+      appendUserAiChatTurn(auth.user.id, userMessage, parsedLoc.reply, 'Hybrid Lokal');
       return sendJson(res, 200, {
         status: 'ok',
         mode: 'local-engine',
         model: 'arba-local-erp',
-        reply: localText
+        reply: parsedLoc.reply,
+        actions: parsedLoc.actions
       }, req);
     } catch (err) {
       return sendJson(res, 400, { status: 'error', message: 'Gagal memproses pesan ArbaCopilot: ' + err.message }, req);

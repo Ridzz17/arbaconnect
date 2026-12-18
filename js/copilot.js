@@ -108,6 +108,88 @@
     return htmlParts.join('');
   }
 
+  function filterNavActionsForUser(actions, st) {
+    var allowedPaths = (window.ArbaStore && typeof window.ArbaStore.getAllowedPathsForUser === 'function' && st && st.currentUser)
+      ? window.ArbaStore.getAllowedPathsForUser(st.currentUser)
+      : ['executive-dashboard', 'inventory-stock-ledger', 'b2b-crm-directory', 'order-approval-queue', 'field-sales-pwa-preview', 'user-profile-settings'];
+    var seen = {};
+    return (Array.isArray(actions) ? actions : []).filter(function (a) {
+      if (!a || !a.path || allowedPaths.indexOf(a.path) === -1) return false;
+      var k = a.path + '|' + (a.sectionId || '');
+      if (seen[k]) return false;
+      seen[k] = true;
+      return true;
+    }).slice(0, 3);
+  }
+
+  function inferLocalNavActions(rawText, replyText, st) {
+    var q = String((rawText || '') + ' ' + (replyText || '')).toLowerCase();
+    var actions = [];
+    if (/retur|bap|karantina|credit note/i.test(q)) {
+      actions.push({ path: 'inventory-stock-ledger', sectionId: 'sec-inv-returns', label: 'Buka Retur & BAP CDOB' });
+    } else if (/audit log|jejak barang|traceability/i.test(q)) {
+      actions.push({ path: 'inventory-stock-ledger', sectionId: 'sec-inv-audit', label: 'Buka Audit Log Terpisah' });
+    } else if (/rop|stok|gudang|buku besar|fefo|near-ed/i.test(q)) {
+      actions.push({ path: 'inventory-stock-ledger', sectionId: 'sec-inv-ledger', label: 'Buka Stok & Buku Besar' });
+    }
+    if (/piutang|overdue|aging|kredit|crm|outlet/i.test(q)) {
+      actions.push({ path: 'b2b-crm-directory', sectionId: 'sec-crm-aging', label: 'Buka Umur Piutang & CRM' });
+    }
+    if (/churn|dingin|dasbor|briefing|omset/i.test(q)) {
+      actions.push({ path: 'executive-dashboard', sectionId: 'sec-exec-churn-aging', label: 'Buka Dasbor & Radar Churn' });
+    }
+    if (/verifikasi|faktur|order pending|geofence/i.test(q)) {
+      actions.push({ path: 'order-approval-queue', sectionId: '', label: 'Buka Verifikasi Order' });
+    }
+    if (/pwa|sales lapangan|check-in|saran order/i.test(q)) {
+      actions.push({ path: 'field-sales-pwa-preview', sectionId: '', label: 'Buka Field Sales PWA' });
+    }
+    if (/manajemen user|kelola user|pengguna|akun/i.test(q)) {
+      actions.push({ path: 'user-management', sectionId: '', label: 'Buka Manajemen Pengguna' });
+    }
+    if (/profil|ganti password|2fa/i.test(q)) {
+      actions.push({ path: 'user-profile-settings', sectionId: '', label: 'Buka Pengaturan Profil' });
+    }
+    return filterNavActionsForUser(actions, st);
+  }
+
+  function navigateToTarget(path, sectionId) {
+    var st = window.ArbaStore ? window.ArbaStore.getState() : null;
+    if (!path) return;
+    if (window.ArbaStore && typeof window.ArbaStore.getAllowedPathsForUser === 'function' && st && st.currentUser) {
+      var allowed = window.ArbaStore.getAllowedPathsForUser(st.currentUser);
+      if (allowed.indexOf(path) === -1) {
+        if (window.ArbaApp && window.ArbaApp.showToast) {
+          window.ArbaApp.showToast('Akses ke halaman tujuan dibatasi oleh peran Anda', 'lock');
+        }
+        return;
+      }
+    }
+    if (window.ArbaApp && typeof window.ArbaApp.navigate === 'function') {
+      window.ArbaApp.navigate(path);
+    } else if (window.ArbaStore && typeof window.ArbaStore.setPath === 'function') {
+      window.ArbaStore.setPath(path);
+    }
+
+    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+      isOpen = false;
+      render();
+    }
+
+    if (sectionId) {
+      setTimeout(function () {
+        var el = document.getElementById(sectionId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          el.classList.add('arba-copilot-target-highlight');
+          setTimeout(function () {
+            el.classList.remove('arba-copilot-target-highlight');
+          }, 2200);
+        }
+      }, 140);
+    }
+  }
+
   function generateLocalClientAiReply(rawText) {
     var store = window.ArbaStore;
     if (!store) {
@@ -298,10 +380,28 @@
         <div id="copilot-messages" class="arba-copilot-messages">
           ${messages.map(function (m, idx) {
             var isUser = m.role === 'user';
+            var actions = Array.isArray(m.actions) ? m.actions : [];
             return `
               <div class="arba-copilot-msg ${isUser ? 'arba-copilot-msg-user' : 'arba-copilot-msg-ai'}">
                 <div class="arba-copilot-bubble">
                   ${isUser ? escapeText(m.text) : renderSafeMarkdown(m.text)}
+                  ${!isUser && actions.length > 0 ? `
+                    <div class="arba-copilot-actions">
+                      ${actions.map(function (act) {
+                        return `
+                          <button
+                            type="button"
+                            class="btn-copilot-nav"
+                            data-path="${escapeText(act.path)}"
+                            data-section="${escapeText(act.sectionId || '')}"
+                          >
+                            <span class="material-symbols-outlined text-[13px]">open_in_new</span>
+                            <span>${escapeText(act.label)}</span>
+                          </button>
+                        `;
+                      }).join('')}
+                    </div>
+                  ` : ''}
                 </div>
                 ${!isUser && idx > 0 ? `
                   <div class="arba-copilot-msg-meta">
@@ -382,6 +482,14 @@
       };
     });
 
+    root.querySelectorAll('.btn-copilot-nav').forEach(function (navBtn) {
+      navBtn.onclick = function () {
+        var targetPath = navBtn.getAttribute('data-path');
+        var targetSection = navBtn.getAttribute('data-section');
+        navigateToTarget(targetPath, targetSection);
+      };
+    });
+
     root.querySelectorAll('.btn-copilot-copy').forEach(function (btn) {
       btn.onclick = function () {
         var idx = Number(btn.getAttribute('data-msg-idx'));
@@ -455,7 +563,11 @@
             var msgModeMeta = data.fallbackReason
               ? activeModeLabel + ' · ' + data.fallbackReason
               : activeModeLabel;
-            messages.push({ role: 'assistant', text: data.reply, mode: msgModeMeta });
+            var safeActions = filterNavActionsForUser(
+              Array.isArray(data.actions) && data.actions.length > 0 ? data.actions : inferLocalNavActions(text, data.reply, st),
+              st
+            );
+            messages.push({ role: 'assistant', text: data.reply, mode: msgModeMeta, actions: safeActions });
             isSending = false;
             render();
             return;
@@ -468,7 +580,8 @@
 
     activeModeLabel = 'Mode Offline';
     var localReply = generateLocalClientAiReply(text);
-    messages.push({ role: 'assistant', text: localReply, mode: activeModeLabel });
+    var localActions = inferLocalNavActions(text, localReply, st);
+    messages.push({ role: 'assistant', text: localReply, mode: activeModeLabel, actions: localActions });
     isSending = false;
     render();
   }
