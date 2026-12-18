@@ -37,6 +37,8 @@
     roleFilter: 'ALL',
     showPasswords: false
   };
+  var pendingRecoveryCodes = null;
+  var pending2faSetup = null;
 
   // ===========================================================================
   // 1. HALAMAN EDIT DETAIL USER & GANTI PASSWORD (`user-profile-settings`)
@@ -328,6 +330,140 @@
                 </div>
               </form>
             </div>
+
+            <!-- Form 3: Keamanan Dua Langkah (2FA Authenticator) & Kebijakan Idle Timeout -->
+            <div class="bg-surface-container-lowest p-6 rounded-xl border border-border-subtle/60">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-4 mb-4 border-b border-border-subtle">
+                <div class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-primary text-[22px]">verified_user</span>
+                  <div>
+                    <h3 class="text-base font-bold text-on-surface">Keamanan 2FA Authenticator &amp; Sesi Otomatis</h3>
+                    <p class="text-xs text-on-surface-variant">Lindungi akun dengan kode 6-digit Google Authenticator / Authy (TOTP).</p>
+                  </div>
+                </div>
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-extrabold ${user.totpEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+                  ${user.totpEnabled ? '2FA AKTIF' : '2FA BELUM AKTIF'}
+                </span>
+              </div>
+
+              <div class="p-3 rounded-lg bg-surface-container-low border border-border-subtle/60 text-xs text-on-surface-variant mb-4 flex items-center justify-between gap-3 flex-wrap">
+                <div class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-[18px] text-primary">schedule</span>
+                  <span>
+                    Kebijakan Idle Timeout Peran Anda:
+                    <b class="text-on-surface">
+                      ${user.role === 'super-admin' || user.role === 'executive'
+                        ? '20 menit tidak aktif → Auto-Logout'
+                        : (user.role === 'field-sales' ? '6 jam tidak aktif → Kunci Layar PIN (Antrean Offline Aman)' : '45 menit tidak aktif → Auto-Logout')}
+                    </b>
+                  </span>
+                </div>
+              </div>
+
+              <div id="twofa-alert" style="display:none;" class="p-3 rounded-lg text-xs font-semibold mb-4"></div>
+
+              ${pendingRecoveryCodes && pendingRecoveryCodes.length ? `
+                <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 mb-4 text-xs">
+                  <div class="font-extrabold text-emerald-900 text-sm mb-1">2FA Berhasil Diaktifkan! Simpan Kode Pemulihan Ini</div>
+                  <p class="text-emerald-800 mb-3">Gunakan salah satu kode di bawah ini jika HP/Authenticator Anda hilang. Setiap kode hanya berlaku 1 kali.</p>
+                  <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-3">
+                    ${pendingRecoveryCodes.map(function (rc) {
+                      return `<div class="p-2 rounded-lg bg-white border border-emerald-200 font-mono font-bold text-center text-emerald-900">${window.ArbaUtils.escapeHtml(rc)}</div>`;
+                    }).join('')}
+                  </div>
+                  <div class="flex flex-wrap gap-2">
+                    <button type="button" id="btn-copy-recovery-codes" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer border-0">
+                      Salin Semua Kode
+                    </button>
+                    <button type="button" id="btn-dismiss-recovery-codes" class="px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-900 font-bold cursor-pointer">
+                      Saya Sudah Menyimpan Kode Ini
+                    </button>
+                  </div>
+                </div>
+              ` : ''}
+
+              ${!user.totpEnabled ? `
+                ${(user.role === 'super-admin' || user.role === 'executive' || user.role === 'inventory') ? `
+                  <div class="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold mb-4">
+                    Direkomendasikan aktif untuk peran <b>${window.ArbaUtils.escapeHtml(roleInfo.label)}</b> guna melindungi data keuangan &amp; stok gudang.
+                  </div>
+                ` : ''}
+
+                ${!pending2faSetup ? `
+                  <button
+                    type="button"
+                    id="btn-start-2fa-setup"
+                    class="px-4 py-2.5 rounded-lg bg-primary hover:bg-primary-container text-white font-bold text-xs flex items-center gap-2 cursor-pointer border-0 shadow-xs"
+                  >
+                    <span class="material-symbols-outlined text-[18px]">qr_code_2</span>
+                    <span>Aktifkan Authenticator (Google Authenticator / Authy)</span>
+                  </button>
+                ` : `
+                  <div class="p-4 rounded-xl bg-surface-container-low border border-border-subtle space-y-4 text-xs">
+                    <div class="flex flex-col sm:flex-row gap-4 items-center">
+                      <div class="p-2 bg-white rounded-xl border border-border-subtle shrink-0">
+                        ${window.ArbaUtils.generateQrSvg(pending2faSetup.otpauthUri, 168)}
+                      </div>
+                      <div class="space-y-2 flex-1">
+                        <div class="font-bold text-on-surface text-sm">1. Scan QR Code dengan Aplikasi Authenticator</div>
+                        <p class="text-on-surface-variant">Buka <b>Google Authenticator</b> atau <b>Authy</b>, pilih <i>Tambah akun → Pindai kode QR</i>. Jika tidak bisa scan, masukkan kode rahasia berikut secara manual:</p>
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <code class="px-2.5 py-1.5 rounded-lg bg-white border border-border-subtle font-mono font-bold text-primary text-xs tracking-wider">${window.ArbaUtils.escapeHtml((pending2faSetup.secret || '').replace(/(.{4})/g, '$1 ').trim())}</code>
+                          <button type="button" id="btn-copy-2fa-secret" class="px-2.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high font-bold text-on-surface border border-border-subtle cursor-pointer">
+                            Salin Secret
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <form id="form-verify-enable-2fa" class="pt-3 border-t border-border-subtle flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
+                      <div class="flex-1">
+                        <label class="block font-bold text-on-surface mb-1">2. Masukkan 6 Digit Kode dari Aplikasi</label>
+                        <input
+                          type="text"
+                          id="input-enable-2fa-code"
+                          required
+                          maxlength="6"
+                          inputmode="numeric"
+                          placeholder="000000"
+                          class="w-full p-2.5 rounded-lg border border-border-subtle bg-white text-on-surface font-mono font-bold text-center tracking-widest text-sm"
+                        />
+                      </div>
+                      <div class="flex gap-2">
+                        <button type="button" id="btn-cancel-2fa-setup" class="px-3.5 py-2.5 rounded-lg bg-white border border-border-subtle text-on-surface-variant font-bold cursor-pointer">
+                          Batal
+                        </button>
+                        <button type="submit" class="px-4 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer border-0">
+                          Verifikasi &amp; Aktifkan
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                `}
+              ` : `
+                <div class="text-xs text-on-surface-variant mb-4">
+                  Authenticator 2FA aktif pada akun Anda. Sisa kode pemulihan cadangan: <b class="text-on-surface">${Number(user.totpRecoveryCount || 0)} kode</b>.
+                </div>
+                <form id="form-disable-2fa" class="p-4 rounded-xl bg-rose-50/60 border border-rose-200 space-y-3 text-xs">
+                  <div class="font-bold text-rose-900">Nonaktifkan Autentikasi 2FA</div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label class="block font-bold text-on-surface mb-1">Password Saat Ini</label>
+                      <input type="password" id="disable-2fa-pw" required placeholder="Password login Anda" class="w-full p-2 rounded-lg border border-border-subtle bg-white text-on-surface font-mono" />
+                    </div>
+                    <div>
+                      <label class="block font-bold text-on-surface mb-1">Kode 6-Digit Authenticator / Pemulihan</label>
+                      <input type="text" id="disable-2fa-code" required placeholder="000000" class="w-full p-2 rounded-lg border border-border-subtle bg-white text-on-surface font-mono" />
+                    </div>
+                  </div>
+                  <div class="flex justify-end">
+                    <button type="submit" class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer border-0">
+                      Nonaktifkan 2FA
+                    </button>
+                  </div>
+                </form>
+              `}
+            </div>
           </div>
         </div>
       </div>
@@ -428,6 +564,140 @@
         document.getElementById('pw-current').value = '';
         document.getElementById('pw-new').value = '';
         document.getElementById('pw-confirm').value = '';
+      };
+    }
+
+    // Bind events for 2FA Setup / Enable / Disable / Recovery Codes
+    function show2faAlert(msg, isError) {
+      var box = container.querySelector('#twofa-alert');
+      if (!box) return;
+      box.style.display = 'block';
+      box.style.background = isError ? '#fef2f2' : '#dcfce7';
+      box.style.color = isError ? '#b91c1c' : '#166534';
+      box.style.border = isError ? '1px solid #fecaca' : '1px solid #86efac';
+      box.textContent = msg;
+    }
+
+    var btnCopyRecovery = container.querySelector('#btn-copy-recovery-codes');
+    if (btnCopyRecovery && pendingRecoveryCodes) {
+      btnCopyRecovery.onclick = function () {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(pendingRecoveryCodes.join('\n')).catch(function () {});
+        }
+        window.ArbaApp.showToast('Kode pemulihan disalin ke clipboard.', 'content_copy');
+      };
+    }
+
+    var btnDismissRecovery = container.querySelector('#btn-dismiss-recovery-codes');
+    if (btnDismissRecovery) {
+      btnDismissRecovery.onclick = function () {
+        pendingRecoveryCodes = null;
+        renderUserProfileSettings(container);
+      };
+    }
+
+    var btnStart2fa = container.querySelector('#btn-start-2fa-setup');
+    if (btnStart2fa) {
+      btnStart2fa.onclick = async function () {
+        if (!window.ArbaStore.getState().isOnline) {
+          show2faAlert('Aktivasi 2FA membutuhkan koneksi online ke server pusat.', true);
+          return;
+        }
+        try {
+          var headers = window.ArbaOfflineSync && window.ArbaOfflineSync.getAuthHeaders
+            ? window.ArbaOfflineSync.getAuthHeaders({ 'Content-Type': 'application/json' })
+            : { 'Content-Type': 'application/json' };
+          var res = await fetch('/api/auth/2fa/setup', { method: 'POST', headers: headers, credentials: 'same-origin' });
+          var data = await res.json().catch(function () { return {}; });
+          if (!res.ok || !data.otpauthUri) {
+            show2faAlert(data.message || 'Gagal memulai setup 2FA.', true);
+            return;
+          }
+          pending2faSetup = { secret: data.secret, otpauthUri: data.otpauthUri };
+          renderUserProfileSettings(container);
+        } catch (err) {
+          show2faAlert('Terjadi kesalahan koneksi saat setup 2FA.', true);
+        }
+      };
+    }
+
+    var btnCopySecret = container.querySelector('#btn-copy-2fa-secret');
+    if (btnCopySecret && pending2faSetup) {
+      btnCopySecret.onclick = function () {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(pending2faSetup.secret).catch(function () {});
+        }
+        window.ArbaApp.showToast('Secret key disalin ke clipboard.', 'content_copy');
+      };
+    }
+
+    var btnCancel2fa = container.querySelector('#btn-cancel-2fa-setup');
+    if (btnCancel2fa) {
+      btnCancel2fa.onclick = function () {
+        pending2faSetup = null;
+        renderUserProfileSettings(container);
+      };
+    }
+
+    var formEnable2fa = container.querySelector('#form-verify-enable-2fa');
+    if (formEnable2fa) {
+      formEnable2fa.onsubmit = async function (e) {
+        e.preventDefault();
+        var code = (document.getElementById('input-enable-2fa-code') || {}).value || '';
+        try {
+          var headers = window.ArbaOfflineSync && window.ArbaOfflineSync.getAuthHeaders
+            ? window.ArbaOfflineSync.getAuthHeaders({ 'Content-Type': 'application/json' })
+            : { 'Content-Type': 'application/json' };
+          var res = await fetch('/api/auth/2fa/enable', {
+            method: 'POST',
+            headers: headers,
+            credentials: 'same-origin',
+            body: JSON.stringify({ code: code.trim() })
+          });
+          var data = await res.json().catch(function () { return {}; });
+          if (!res.ok || !data.user) {
+            show2faAlert(data.message || 'Kode verifikasi tidak valid.', true);
+            return;
+          }
+          pending2faSetup = null;
+          pendingRecoveryCodes = data.recoveryCodes || [];
+          window.ArbaStore.loginUser(data.user, { preservePath: true, silent: true });
+          window.ArbaApp.showToast('Autentikasi 2FA berhasil diaktifkan!', 'verified_user');
+          renderUserProfileSettings(container);
+        } catch (err) {
+          show2faAlert('Gagal mengaktifkan 2FA.', true);
+        }
+      };
+    }
+
+    var formDisable2fa = container.querySelector('#form-disable-2fa');
+    if (formDisable2fa) {
+      formDisable2fa.onsubmit = async function (e) {
+        e.preventDefault();
+        var pw = (document.getElementById('disable-2fa-pw') || {}).value || '';
+        var code = (document.getElementById('disable-2fa-code') || {}).value || '';
+        try {
+          var headers = window.ArbaOfflineSync && window.ArbaOfflineSync.getAuthHeaders
+            ? window.ArbaOfflineSync.getAuthHeaders({ 'Content-Type': 'application/json' })
+            : { 'Content-Type': 'application/json' };
+          var res = await fetch('/api/auth/2fa/disable', {
+            method: 'POST',
+            headers: headers,
+            credentials: 'same-origin',
+            body: JSON.stringify({ password: pw, code: code.trim() })
+          });
+          var data = await res.json().catch(function () { return {}; });
+          if (!res.ok || !data.user) {
+            show2faAlert(data.message || 'Gagal menonaktifkan 2FA.', true);
+            return;
+          }
+          pendingRecoveryCodes = null;
+          window.ArbaStore.loginUser(data.user, { preservePath: true, silent: true });
+          window.ArbaApp.showToast('Autentikasi 2FA dinonaktifkan.', 'lock_open');
+          renderUserProfileSettings(container);
+        } catch (err) {
+          show2faAlert('Gagal menghubungi server untuk menonaktifkan 2FA.', true);
+        }
       };
     }
   }
@@ -601,9 +871,29 @@
                         >
                           ${isActive ? 'AKTIF' : 'NONAKTIF'}
                         </button>
+                        ${u.totpEnabled ? `
+                          <div class="mt-1">
+                            <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold bg-emerald-100 text-emerald-800">
+                              <span class="material-symbols-outlined text-[11px]">verified_user</span>
+                              2FA
+                            </span>
+                          </div>
+                        ` : ''}
                       </td>
                       <td class="py-3 px-4 text-right">
-                        <div class="flex items-center justify-end gap-1.5">
+                        <div class="flex items-center justify-end gap-1.5 flex-wrap">
+                          ${u.totpEnabled ? `
+                            <button
+                              type="button"
+                              class="btn-admin-reset-2fa px-2 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-[11px] flex items-center gap-1 cursor-pointer border border-amber-200"
+                              data-user-id="${u.id}"
+                              data-user-name="${window.ArbaUtils.escapeHtml(u.name)}"
+                              title="Reset 2FA Authenticator (jika HP staf hilang)"
+                            >
+                              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">phonelink_erase</span>
+                              <span>Reset 2FA</span>
+                            </button>
+                          ` : ''}
                           <button
                             type="button"
                             class="btn-admin-edit-user px-2.5 py-1.5 rounded-lg bg-primary text-white hover:bg-primary-container font-bold text-[11px] flex items-center gap-1 cursor-pointer border-0"
@@ -724,6 +1014,43 @@
       btn.onclick = function () {
         var uid = btn.getAttribute('data-user-id');
         window.ArbaStore.deleteUser(uid);
+      };
+    });
+
+    container.querySelectorAll('.btn-admin-reset-2fa').forEach(function (btn) {
+      btn.onclick = async function () {
+        var uid = btn.getAttribute('data-user-id');
+        var uname = btn.getAttribute('data-user-name') || uid;
+        if (typeof window.confirm === 'function' && !window.confirm('Reset 2FA Authenticator untuk ' + uname + '? Pengguna harus setup ulang 2FA setelah login berikutnya.')) {
+          return;
+        }
+        try {
+          var headers = window.ArbaOfflineSync && window.ArbaOfflineSync.getAuthHeaders
+            ? window.ArbaOfflineSync.getAuthHeaders({ 'Content-Type': 'application/json' })
+            : { 'Content-Type': 'application/json' };
+          var res = await fetch('/api/auth/2fa/reset', {
+            method: 'POST',
+            headers: headers,
+            credentials: 'same-origin',
+            body: JSON.stringify({ userId: uid })
+          });
+          var data = await res.json().catch(function () { return {}; });
+          if (!res.ok) {
+            window.ArbaApp.showToast(data.message || 'Gagal mereset 2FA.', 'error');
+            return;
+          }
+          if (data.user && currentUser && currentUser.id === data.user.id) {
+            window.ArbaStore.loginUser(data.user, { preservePath: true, silent: true });
+          } else if (data.user) {
+            var st = window.ArbaStore.getState();
+            var idx = (st.users || []).findIndex(function (x) { return x.id === data.user.id; });
+            if (idx !== -1) st.users[idx] = Object.assign({}, st.users[idx], data.user);
+          }
+          window.ArbaApp.showToast('2FA milik ' + uname + ' berhasil direset.', 'phonelink_erase');
+          renderUserManagement(container);
+        } catch (err) {
+          window.ArbaApp.showToast('Gagal menghubungi server untuk reset 2FA.', 'error');
+        }
       };
     });
   }

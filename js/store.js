@@ -555,12 +555,14 @@ window.ArbaStore = (function() {
     return state.currentUser;
   }
 
-  function logoutUser() {
+  function logoutUser(options) {
+    options = options || {};
     const prevName = state.currentUser ? state.currentUser.name : 'Pengguna';
     const loggedOutId = state.currentUser ? state.currentUser.id : null;
     state.currentUser = null;
     state.currentPath = 'login';
     // Pada saat logout eksplisit dalam kondisi online di perangkat bersama, hapus passwordHash/pinHash sesi dari memori & localStorage
+    // Catatan: state.offlineQueue TIDAK pernah dihapus saat logout agar antrean transaksi offline tetap aman.
     if (state.isOnline && loggedOutId && Array.isArray(state.users)) {
       state.users = state.users.map(u => {
         if (!u || typeof u !== 'object') return u;
@@ -578,7 +580,13 @@ window.ArbaStore = (function() {
     if (typeof window !== 'undefined' && window.location) {
       window.location.hash = 'login';
     }
-    showToast(`Sesi ${prevName} telah berakhir. Silakan login kembali.`, 'logout');
+    if (!options.silent) {
+      if (options.reason === 'idle_timeout') {
+        showToast(`Sesi ${prevName} diakhiri otomatis karena tidak aktif. Antrean offline tetap tersimpan aman.`, 'schedule');
+      } else {
+        showToast(`Sesi ${prevName} telah berakhir. Silakan login kembali.`, 'logout');
+      }
+    }
     notify();
   }
 

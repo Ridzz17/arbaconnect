@@ -174,12 +174,27 @@
         });
         if (res.ok) {
           var data = await res.json();
+          if (data && data.status === 'mfa_required' && data.mfaToken) {
+            clearLocalFailure(identifier);
+            return {
+              ok: false,
+              mfaRequired: true,
+              mfaToken: data.mfaToken,
+              userPreview: data.userPreview || {}
+            };
+          }
           if (data && data.status === 'ok' && data.user) {
             clearLocalFailure(identifier);
             if (data.token && window.ArbaOfflineSync && typeof window.ArbaOfflineSync.setAuthToken === 'function') {
               window.ArbaOfflineSync.setAuthToken(data.token);
             }
-            return { ok: true, user: data.user, token: data.token, mode: 'ONLINE_SQL' };
+            return {
+              ok: true,
+              user: data.user,
+              token: data.token,
+              idleTimeoutMs: data.idleTimeoutMs,
+              mode: 'ONLINE_SQL'
+            };
           }
         } else if (res.status === 401 || res.status === 403 || res.status === 429) {
           recordLocalFailure(identifier);
@@ -206,6 +221,39 @@
       ok: false,
       message: localCheck.message || 'Username/Email atau Password tidak sesuai.'
     };
+  }
+
+  async function verify2fa(mfaToken, code) {
+    if (!mfaToken || !code) {
+      return { ok: false, message: 'Masukkan kode 6-digit Authenticator atau Kode Pemulihan.' };
+    }
+    try {
+      var res = await fetch('/api/auth/verify-2fa', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ mfaToken: mfaToken, code: String(code).trim() })
+      });
+      var data = await res.json().catch(function () { return {}; });
+      if (res.ok && data && data.status === 'ok' && data.user) {
+        if (data.token && window.ArbaOfflineSync && typeof window.ArbaOfflineSync.setAuthToken === 'function') {
+          window.ArbaOfflineSync.setAuthToken(data.token);
+        }
+        return {
+          ok: true,
+          user: data.user,
+          token: data.token,
+          idleTimeoutMs: data.idleTimeoutMs,
+          usedRecoveryCode: Boolean(data.usedRecoveryCode)
+        };
+      }
+      return {
+        ok: false,
+        message: (data && data.message) || 'Kode Authenticator tidak sesuai.'
+      };
+    } catch (e) {
+      return { ok: false, message: 'Gagal menghubungi server untuk verifikasi 2FA.' };
+    }
   }
 
   function ensureOverlayContainer() {
@@ -238,150 +286,282 @@
     updateAppShellVisibility();
   }
 
-  function showLoginPortal() {
+  function showLoginPortal(noticeMessage) {
+    hideIdleWarningOverlay();
+    hidePinLockOverlay();
     var overlay = ensureOverlayContainer();
     var st = window.ArbaStore.getState();
+    var pendingMfa = null;
 
     updateAppShellVisibility();
 
     overlay.style.cssText = 'position:fixed; inset:0; z-index:9999; background:linear-gradient(135deg, #042f2e 0%, #0f172a 100%); display:flex; align-items:center; justify-content:center; padding:20px; overflow-y:auto;';
 
-    overlay.innerHTML = `
-      <div style="width:100%; max-width:440px; background:#ffffff; color:#0f172a; border-radius:22px; box-shadow:0 25px 60px -15px rgba(0,0,0,0.65); overflow:hidden; border:1px solid rgba(255,255,255,0.15); margin:auto;">
-        <div style="padding:36px 32px; display:flex; flex-direction:column; justify-content:space-between; background:#ffffff;">
-          <div>
-            <!-- Brand Header -->
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:24px;">
-              <div style="display:flex; align-items:center; gap:11px;">
-                <div style="width:44px; height:44px; border-radius:12px; background:linear-gradient(135deg, #005c55, #0f766e); display:flex; align-items:center; justify-content:center; color:#ffffff; font-weight:800; font-size:18px; box-shadow:0 6px 14px rgba(0,92,85,0.28);">
-                  <span class="material-symbols-outlined" style="font-size:24px;">medication_liquid</span>
+    function renderStep1() {
+      var noticeHtml = noticeMessage
+        ? `<div id="auth-notice-msg" style="padding:11px 13px; border-radius:10px; background:#fffbeb; border:1px solid #fde68a; color:#92400e; font-size:12px; font-weight:600; margin-bottom:16px;">${window.ArbaUtils.escapeHtml(noticeMessage)}</div>`
+        : '';
+
+      overlay.innerHTML = `
+        <div style="width:100%; max-width:440px; background:#ffffff; color:#0f172a; border-radius:22px; box-shadow:0 25px 60px -15px rgba(0,0,0,0.65); overflow:hidden; border:1px solid rgba(255,255,255,0.15); margin:auto;">
+          <div style="padding:36px 32px; display:flex; flex-direction:column; justify-content:space-between; background:#ffffff;">
+            <div>
+              <!-- Brand Header -->
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:24px;">
+                <div style="display:flex; align-items:center; gap:11px;">
+                  <div style="width:44px; height:44px; border-radius:12px; background:linear-gradient(135deg, #005c55, #0f766e); display:flex; align-items:center; justify-content:center; color:#ffffff; font-weight:800; font-size:18px; box-shadow:0 6px 14px rgba(0,92,85,0.28);">
+                    <span class="material-symbols-outlined" style="font-size:24px;">medication_liquid</span>
+                  </div>
+                  <div>
+                    <div style="font-size:19px; font-weight:800; color:#0f172a; letter-spacing:-0.02em; line-height:1.1;">ArbaConnect</div>
+                    <div style="font-size:11.5px; font-weight:600; color:#005c55; margin-top:2px;">CV Arba'in Solo Raya</div>
+                  </div>
+                </div>
+                <span style="display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border-radius:999px; font-size:11px; font-weight:700; background:${st.isOnline ? '#dcfce7' : '#fef3c7'}; color:${st.isOnline ? '#166534' : '#92400e'};">
+                  <span style="width:7px; height:7px; border-radius:50%; background:${st.isOnline ? '#16a34a' : '#d97706'}; display:inline-block;"></span>
+                  ${st.isOnline ? 'Server Online' : 'Mode Offline'}
+                </span>
+              </div>
+
+              <h1 style="font-size:21px; font-weight:800; color:#0f172a; margin:0 0 12px 0;">Masuk ke Akun Anda</h1>
+
+              ${noticeHtml}
+
+              <!-- Error Alert -->
+              <div id="auth-error-msg" style="display:none; padding:11px 13px; border-radius:10px; background:#fef2f2; border:1px solid #fecaca; color:#b91c1c; font-size:12px; font-weight:600; margin-bottom:16px;"></div>
+
+              <!-- Form Login Resmi -->
+              <form id="arba-login-form" style="display:flex; flex-direction:column; gap:16px;">
+                <div>
+                  <label for="auth-identifier-input" style="display:block; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:#475569; margin-bottom:6px;">
+                    Username atau Email
+                  </label>
+                  <div style="position:relative;">
+                    <span class="material-symbols-outlined" style="position:absolute; left:12px; top:50%; transform:translateY(-50%); font-size:18px; color:#64748b;">person</span>
+                    <input
+                      id="auth-identifier-input"
+                      type="text"
+                      required
+                      autocomplete="username"
+                      placeholder="Masukkan username atau email"
+                      style="width:100%; padding:11px 12px 11px 40px; border-radius:10px; border:1.5px solid #cbd5e1; font-size:13.5px; color:#0f172a; background:#f8fafc; outline:none; box-sizing:border-box;"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label for="auth-password-input" style="display:block; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:#475569; margin-bottom:6px;">
+                    Kata Sandi / PIN Offline
+                  </label>
+                  <div style="position:relative;">
+                    <span class="material-symbols-outlined" style="position:absolute; left:12px; top:50%; transform:translateY(-50%); font-size:18px; color:#64748b;">lock</span>
+                    <input
+                      id="auth-password-input"
+                      type="password"
+                      required
+                      autocomplete="current-password"
+                      placeholder="Masukkan kata sandi"
+                      style="width:100%; padding:11px 40px 11px 40px; border-radius:10px; border:1.5px solid #cbd5e1; font-size:13.5px; color:#0f172a; background:#f8fafc; outline:none; box-sizing:border-box;"
+                    />
+                    <button
+                      id="auth-toggle-pw"
+                      type="button"
+                      title="Tampilkan / Sembunyikan Kata Sandi"
+                      style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:transparent; border:0; color:#64748b; cursor:pointer; display:flex; align-items:center; padding:4px;"
+                    >
+                      <span class="material-symbols-outlined" id="auth-toggle-pw-icon" style="font-size:18px;">visibility</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div style="display:flex; align-items:center; justify-content:space-between; font-size:12px; color:#475569;">
+                  <label style="display:flex; align-items:center; gap:7px; cursor:pointer;">
+                    <input type="checkbox" checked style="accent-color:#005c55; width:15px; height:15px;" />
+                    <span>Simpan sesi untuk akses Offline</span>
+                  </label>
+                </div>
+
+                <button
+                  id="auth-submit-btn"
+                  type="submit"
+                  style="width:100%; padding:12px 16px; border-radius:10px; border:0; background:linear-gradient(135deg, #005c55, #0f766e); color:#ffffff; font-size:13.5px; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px; box-shadow:0 8px 18px rgba(0,92,85,0.28); margin-top:4px;"
+                >
+                  <span class="material-symbols-outlined" style="font-size:18px;">login</span>
+                  <span>Masuk</span>
+                </button>
+              </form>
+            </div>
+
+            <!-- Footer Info -->
+            <div style="margin-top:24px; padding-top:14px; border-top:1px solid #f1f5f9; display:flex; align-items:center; justify-content:space-between; font-size:11px; color:#64748b;">
+              <span>🔒 Standar Distribusi CDOB &amp; FEFO</span>
+              <span>CV Arba'in Solo Raya</span>
+            </div>
+          </div>
+        </div>
+      `;
+
+      var idInput = document.getElementById('auth-identifier-input');
+      if (idInput) {
+        setTimeout(function () { idInput.focus(); }, 40);
+      }
+
+      var pwInput = document.getElementById('auth-password-input');
+      var pwToggle = document.getElementById('auth-toggle-pw');
+      var pwIcon = document.getElementById('auth-toggle-pw-icon');
+      if (pwToggle && pwInput) {
+        pwToggle.onclick = function () {
+          if (pwInput.type === 'password') {
+            pwInput.type = 'text';
+            if (pwIcon) pwIcon.textContent = 'visibility_off';
+          } else {
+            pwInput.type = 'password';
+            if (pwIcon) pwIcon.textContent = 'visibility';
+          }
+        };
+      }
+
+      var form = document.getElementById('arba-login-form');
+      var errBox = document.getElementById('auth-error-msg');
+      if (form) {
+        form.onsubmit = async function (e) {
+          e.preventDefault();
+          var idVal = document.getElementById('auth-identifier-input').value;
+          var pwVal = document.getElementById('auth-password-input').value;
+          var res = await authenticate(idVal, pwVal);
+          if (res.mfaRequired) {
+            pendingMfa = { mfaToken: res.mfaToken, userPreview: res.userPreview || {} };
+            renderStep2Mfa(false);
+            return;
+          }
+          if (!res.ok) {
+            if (errBox) {
+              errBox.textContent = res.message;
+              errBox.style.display = 'block';
+            }
+            return;
+          }
+          recordUserActivity(true);
+          window.ArbaStore.loginUser(res.user);
+          hideLoginPortal();
+          startIdleMonitor();
+        };
+      }
+    }
+
+    function renderStep2Mfa(useRecoveryMode) {
+      var up = (pendingMfa && pendingMfa.userPreview) || {};
+      var rMeta = ROLE_META[up.role] || ROLE_META['executive'];
+
+      overlay.innerHTML = `
+        <div style="width:100%; max-width:440px; background:#ffffff; color:#0f172a; border-radius:22px; box-shadow:0 25px 60px -15px rgba(0,0,0,0.65); overflow:hidden; border:1px solid rgba(255,255,255,0.15); margin:auto;">
+          <div style="padding:36px 32px; background:#ffffff;">
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:20px;">
+              <div style="display:flex; align-items:center; gap:10px;">
+                <div style="width:42px; height:42px; border-radius:12px; background:#e6f4f1; color:#005c55; display:flex; align-items:center; justify-content:center;">
+                  <span class="material-symbols-outlined" style="font-size:24px;">verified_user</span>
                 </div>
                 <div>
-                  <div style="font-size:19px; font-weight:800; color:#0f172a; letter-spacing:-0.02em; line-height:1.1;">ArbaConnect</div>
-                  <div style="font-size:11.5px; font-weight:600; color:#005c55; margin-top:2px;">CV Arba'in Solo Raya</div>
+                  <div style="font-size:17px; font-weight:800; color:#0f172a;">Verifikasi Authenticator (2FA)</div>
+                  <div style="font-size:11.5px; color:#64748b;">Perlindungan Keamanan Dua Langkah</div>
                 </div>
               </div>
-              <span style="display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border-radius:999px; font-size:11px; font-weight:700; background:${st.isOnline ? '#dcfce7' : '#fef3c7'}; color:${st.isOnline ? '#166534' : '#92400e'};">
-                <span style="width:7px; height:7px; border-radius:50%; background:${st.isOnline ? '#16a34a' : '#d97706'}; display:inline-block;"></span>
-                ${st.isOnline ? 'Server Online' : 'Mode Offline'}
+              <span style="padding:3px 9px; border-radius:999px; font-size:10px; font-weight:800; background:${rMeta.badgeBg}; color:${rMeta.badgeText};">
+                ${window.ArbaUtils.escapeHtml(up.username || 'USER')}
               </span>
             </div>
 
-            <h1 style="font-size:21px; font-weight:800; color:#0f172a; margin:0 0 6px 0;">Masuk ke Akun Anda</h1>
+            <div style="padding:10px 12px; border-radius:10px; background:#f8fafc; border:1px solid #e2e8f0; font-size:12px; color:#334155; margin-bottom:16px;">
+              ${useRecoveryMode
+                ? 'Masukkan salah satu <b>Kode Pemulihan (Recovery Code)</b> berformat <span style="font-family:monospace;font-weight:700;">XXXX-XXXX</span> yang Anda simpan saat mengaktifkan 2FA.'
+                : 'Buka aplikasi <b>Google Authenticator / Authy</b> di HP Anda lalu masukkan 6 digit kode untuk akun <b>' + window.ArbaUtils.escapeHtml(up.name || up.username || '') + '</b>.'}
+            </div>
 
-            <!-- Error Alert -->
-            <div id="auth-error-msg" style="display:none; padding:11px 13px; border-radius:10px; background:#fef2f2; border:1px solid #fecaca; color:#b91c1c; font-size:12px; font-weight:600; margin-bottom:16px;"></div>
+            <div id="auth-mfa-error" style="display:none; padding:11px 13px; border-radius:10px; background:#fef2f2; border:1px solid #fecaca; color:#b91c1c; font-size:12px; font-weight:600; margin-bottom:14px;"></div>
 
-            <!-- Form Login Resmi -->
-            <form id="arba-login-form" style="display:flex; flex-direction:column; gap:16px;">
+            <form id="arba-mfa-form" style="display:flex; flex-direction:column; gap:14px;">
               <div>
-                <label for="auth-identifier-input" style="display:block; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:#475569; margin-bottom:6px;">
-                  Username atau Email
+                <label for="auth-mfa-code" style="display:block; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:#475569; margin-bottom:6px;">
+                  ${useRecoveryMode ? 'Kode Pemulihan (XXXX-XXXX)' : 'Kode Authenticator (6 Digit)'}
                 </label>
-                <div style="position:relative;">
-                  <span class="material-symbols-outlined" style="position:absolute; left:12px; top:50%; transform:translateY(-50%); font-size:18px; color:#64748b;">person</span>
-                  <input
-                    id="auth-identifier-input"
-                    type="text"
-                    required
-                    autocomplete="username"
-                    placeholder="Masukkan username atau email"
-                    style="width:100%; padding:11px 12px 11px 40px; border-radius:10px; border:1.5px solid #cbd5e1; font-size:13.5px; color:#0f172a; background:#f8fafc; outline:none; box-sizing:border-box;"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label for="auth-password-input" style="display:block; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:#475569; margin-bottom:6px;">
-                  Kata Sandi / PIN Offline
-                </label>
-                <div style="position:relative;">
-                  <span class="material-symbols-outlined" style="position:absolute; left:12px; top:50%; transform:translateY(-50%); font-size:18px; color:#64748b;">lock</span>
-                  <input
-                    id="auth-password-input"
-                    type="password"
-                    required
-                    autocomplete="current-password"
-                    placeholder="Masukkan kata sandi"
-                    style="width:100%; padding:11px 40px 11px 40px; border-radius:10px; border:1.5px solid #cbd5e1; font-size:13.5px; color:#0f172a; background:#f8fafc; outline:none; box-sizing:border-box;"
-                  />
-                  <button
-                    id="auth-toggle-pw"
-                    type="button"
-                    title="Tampilkan / Sembunyikan Kata Sandi"
-                    style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:transparent; border:0; color:#64748b; cursor:pointer; display:flex; align-items:center; padding:4px;"
-                  >
-                    <span class="material-symbols-outlined" id="auth-toggle-pw-icon" style="font-size:18px;">visibility</span>
-                  </button>
-                </div>
-              </div>
-
-              <div style="display:flex; align-items:center; justify-content:space-between; font-size:12px; color:#475569;">
-                <label style="display:flex; align-items:center; gap:7px; cursor:pointer;">
-                  <input type="checkbox" checked style="accent-color:#005c55; width:15px; height:15px;" />
-                  <span>Simpan sesi untuk akses Offline</span>
-                </label>
+                <input
+                  id="auth-mfa-code"
+                  type="text"
+                  required
+                  autocomplete="one-time-code"
+                  inputmode="${useRecoveryMode ? 'text' : 'numeric'}"
+                  maxlength="${useRecoveryMode ? '12' : '6'}"
+                  placeholder="${useRecoveryMode ? 'ABCD-1234' : '000000'}"
+                  style="width:100%; padding:13px; border-radius:10px; border:1.5px solid #cbd5e1; font-family:monospace; font-size:${useRecoveryMode ? '18px' : '24px'}; font-weight:800; letter-spacing:${useRecoveryMode ? '0.12em' : '0.35em'}; text-align:center; color:#0f172a; background:#f8fafc; outline:none; box-sizing:border-box;"
+                />
               </div>
 
               <button
-                id="auth-submit-btn"
+                id="auth-mfa-submit"
                 type="submit"
-                style="width:100%; padding:12px 16px; border-radius:10px; border:0; background:linear-gradient(135deg, #005c55, #0f766e); color:#ffffff; font-size:13.5px; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px; box-shadow:0 8px 18px rgba(0,92,85,0.28); margin-top:4px;"
+                style="width:100%; padding:12px 16px; border-radius:10px; border:0; background:linear-gradient(135deg, #005c55, #0f766e); color:#ffffff; font-size:13.5px; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px; box-shadow:0 8px 18px rgba(0,92,85,0.28);"
               >
-                <span class="material-symbols-outlined" style="font-size:18px;">login</span>
-                <span>Masuk</span>
+                <span class="material-symbols-outlined" style="font-size:18px;">lock_open</span>
+                <span>Verifikasi &amp; Masuk</span>
               </button>
             </form>
-          </div>
 
-          <!-- Footer Info -->
-          <div style="margin-top:24px; padding-top:14px; border-top:1px solid #f1f5f9; display:flex; align-items:center; justify-content:space-between; font-size:11px; color:#64748b;">
-            <span>🔒 Standar Distribusi CDOB &amp; FEFO</span>
-            <span>CV Arba'in Solo Raya</span>
+            <div style="margin-top:16px; display:flex; align-items:center; justify-content:space-between; font-size:12px;">
+              <button id="auth-mfa-back" type="button" style="background:transparent; border:0; color:#64748b; font-weight:600; cursor:pointer; padding:4px 0;">
+                ← Kembali ke Login
+              </button>
+              <button id="auth-mfa-toggle-recovery" type="button" style="background:transparent; border:0; color:#005c55; font-weight:700; cursor:pointer; padding:4px 0;">
+                ${useRecoveryMode ? 'Pakai Kode 6-Digit' : 'Gunakan Kode Pemulihan'}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-    `;
+      `;
 
-    var idInput = document.getElementById('auth-identifier-input');
-    if (idInput) {
-      setTimeout(function () { idInput.focus(); }, 40);
-    }
+      var codeInput = document.getElementById('auth-mfa-code');
+      if (codeInput) setTimeout(function () { codeInput.focus(); }, 40);
 
-    var pwInput = document.getElementById('auth-password-input');
-    var pwToggle = document.getElementById('auth-toggle-pw');
-    var pwIcon = document.getElementById('auth-toggle-pw-icon');
-    if (pwToggle && pwInput) {
-      pwToggle.onclick = function () {
-        if (pwInput.type === 'password') {
-          pwInput.type = 'text';
-          if (pwIcon) pwIcon.textContent = 'visibility_off';
-        } else {
-          pwInput.type = 'password';
-          if (pwIcon) pwIcon.textContent = 'visibility';
-        }
-      };
-    }
+      var backBtn = document.getElementById('auth-mfa-back');
+      if (backBtn) {
+        backBtn.onclick = function () {
+          pendingMfa = null;
+          renderStep1();
+        };
+      }
 
-    var form = document.getElementById('arba-login-form');
-    var errBox = document.getElementById('auth-error-msg');
-    if (form) {
-      form.onsubmit = async function (e) {
-        e.preventDefault();
-        var idVal = document.getElementById('auth-identifier-input').value;
-        var pwVal = document.getElementById('auth-password-input').value;
-        var res = await authenticate(idVal, pwVal);
-        if (!res.ok) {
-          if (errBox) {
-            errBox.textContent = res.message;
-            errBox.style.display = 'block';
+      var toggleRecoveryBtn = document.getElementById('auth-mfa-toggle-recovery');
+      if (toggleRecoveryBtn) {
+        toggleRecoveryBtn.onclick = function () {
+          renderStep2Mfa(!useRecoveryMode);
+        };
+      }
+
+      var mfaForm = document.getElementById('arba-mfa-form');
+      var mfaErr = document.getElementById('auth-mfa-error');
+      if (mfaForm) {
+        mfaForm.onsubmit = async function (e) {
+          e.preventDefault();
+          var codeVal = document.getElementById('auth-mfa-code').value;
+          var res = await verify2fa(pendingMfa.mfaToken, codeVal);
+          if (!res.ok) {
+            if (mfaErr) {
+              mfaErr.textContent = res.message;
+              mfaErr.style.display = 'block';
+            }
+            return;
           }
-          return;
-        }
-        window.ArbaStore.loginUser(res.user);
-        hideLoginPortal();
-      };
+          recordUserActivity(true);
+          window.ArbaStore.loginUser(res.user);
+          if (res.usedRecoveryCode && window.ArbaStore && typeof window.ArbaStore.showToast === 'function') {
+            window.ArbaStore.showToast('Login berhasil memakai Kode Pemulihan. Sisa kode berkurang 1.', 'warning');
+          }
+          hideLoginPortal();
+          startIdleMonitor();
+        };
+      }
     }
+
+    renderStep1();
   }
 
   /**
@@ -565,17 +745,267 @@
     }
   }
 
+  // ===========================================================================
+  // Role-Based Session Idle Timeout & Sales PIN Soft-Lock
+  // ===========================================================================
+  var ROLE_IDLE_TIMEOUT_MS = {
+    'super-admin': 20 * 60 * 1000,
+    'executive': 20 * 60 * 1000,
+    'inventory': 45 * 60 * 1000,
+    'sales-ops': 45 * 60 * 1000,
+    'field-sales': 6 * 60 * 60 * 1000
+  };
+  var IDLE_WARNING_MS = 60 * 1000;
+  var LAST_ACTIVITY_KEY = 'arba_last_activity_ts';
+  var idleCheckInterval = null;
+  var idleListenersAttached = false;
+  var lastActivityWriteTs = 0;
+  var isPinLocked = false;
+
+  function getRoleIdleTimeoutMs(role) {
+    return ROLE_IDLE_TIMEOUT_MS[role] || (45 * 60 * 1000);
+  }
+
+  function getLastActivityTs() {
+    try {
+      var raw = Number(localStorage.getItem(LAST_ACTIVITY_KEY));
+      if (raw && !Number.isNaN(raw)) return raw;
+    } catch (e) {}
+    return Date.now();
+  }
+
+  function recordUserActivity(force) {
+    if (isPinLocked) return;
+    var now = Date.now();
+    if (!force && (now - lastActivityWriteTs) < 5000) return;
+    lastActivityWriteTs = now;
+    try {
+      localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+    } catch (e) {}
+  }
+
+  function hideIdleWarningOverlay() {
+    var el = document.getElementById('arba-idle-warning-overlay');
+    if (el) el.remove();
+  }
+
+  function hidePinLockOverlay() {
+    isPinLocked = false;
+    var el = document.getElementById('arba-pin-lock-overlay');
+    if (el) el.remove();
+  }
+
+  async function sendKeepalivePing() {
+    recordUserActivity(true);
+    hideIdleWarningOverlay();
+    if (window.ArbaOfflineSync && typeof window.ArbaOfflineSync.getAuthHeaders === 'function' && typeof fetch === 'function') {
+      try {
+        await fetch('/api/auth/keepalive', {
+          method: 'POST',
+          headers: window.ArbaOfflineSync.getAuthHeaders({ 'Content-Type': 'application/json' }),
+          credentials: 'same-origin'
+        });
+      } catch (e) {}
+    }
+  }
+
+  function showIdleWarningOverlay(remainingSec, user) {
+    var el = document.getElementById('arba-idle-warning-overlay');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'arba-idle-warning-overlay';
+      el.style.cssText = 'position:fixed; inset:0; z-index:9998; background:rgba(15,23,42,0.72); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; padding:20px;';
+      var isField = user && user.role === 'field-sales';
+      el.innerHTML = `
+        <div style="width:100%; max-width:400px; background:#ffffff; color:#0f172a; border-radius:18px; padding:24px; box-shadow:0 20px 50px rgba(0,0,0,0.4); border:1px solid #e2e8f0;">
+          <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+            <div style="width:40px; height:40px; border-radius:11px; background:#fef3c7; color:#b45309; display:flex; align-items:center; justify-content:center;">
+              <span class="material-symbols-outlined" style="font-size:22px;">schedule</span>
+            </div>
+            <div>
+              <div style="font-size:15px; font-weight:800; color:#0f172a;">Peringatan Sesi Tidak Aktif</div>
+              <div style="font-size:11.5px; color:#64748b;">Perlindungan Keamanan Berbasis Peran</div>
+            </div>
+          </div>
+          <p style="font-size:12.5px; color:#334155; line-height:1.5; margin:0 0 14px 0;">
+            ${isField
+              ? 'Layar Sales akan dikunci otomatis menggunakan PIN Offline dalam <b id="idle-countdown-sec" style="color:#b45309;">' + remainingSec + '</b> detik. Antrean transaksi offline Anda tetap tersimpan aman.'
+              : 'Sesi Anda akan logout otomatis dalam <b id="idle-countdown-sec" style="color:#b91c1c;">' + remainingSec + '</b> detik karena tidak ada aktivitas.'}
+          </p>
+          <div style="display:flex; gap:8px; justify-content:flex-end;">
+            <button id="idle-logout-now-btn" type="button" style="padding:9px 14px; border-radius:9px; border:1px solid #e2e8f0; background:#f8fafc; color:#475569; font-size:12px; font-weight:700; cursor:pointer;">
+              Logout Sekarang
+            </button>
+            <button id="idle-continue-btn" type="button" style="padding:9px 16px; border-radius:9px; border:0; background:#005c55; color:#ffffff; font-size:12px; font-weight:700; cursor:pointer;">
+              Lanjutkan Sesi
+            </button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(el);
+      var contBtn = document.getElementById('idle-continue-btn');
+      if (contBtn) contBtn.onclick = function () { sendKeepalivePing(); };
+      var outBtn = document.getElementById('idle-logout-now-btn');
+      if (outBtn) {
+        outBtn.onclick = function () {
+          hideIdleWarningOverlay();
+          window.ArbaStore.logoutUser();
+          showLoginPortal();
+        };
+      }
+    } else {
+      var cdEl = document.getElementById('idle-countdown-sec');
+      if (cdEl) cdEl.textContent = String(remainingSec);
+    }
+  }
+
+  function showPinLockScreen(user) {
+    if (isPinLocked) return;
+    isPinLocked = true;
+    hideIdleWarningOverlay();
+    var el = document.getElementById('arba-pin-lock-overlay');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'arba-pin-lock-overlay';
+      document.body.appendChild(el);
+    }
+    el.style.cssText = 'position:fixed; inset:0; z-index:9998; background:linear-gradient(135deg, #042f2e 0%, #0f172a 100%); display:flex; align-items:center; justify-content:center; padding:20px;';
+    var qLen = (window.ArbaStore.getState().offlineQueue || []).length;
+    el.innerHTML = `
+      <div style="width:100%; max-width:390px; background:#ffffff; color:#0f172a; border-radius:20px; padding:28px; box-shadow:0 24px 60px rgba(0,0,0,0.55);">
+        <div style="display:flex; align-items:center; gap:10px; margin-bottom:16px;">
+          <div style="width:42px; height:42px; border-radius:12px; background:#fef3c7; color:#b45309; display:flex; align-items:center; justify-content:center;">
+            <span class="material-symbols-outlined" style="font-size:22px;">screen_lock_portrait</span>
+          </div>
+          <div>
+            <div style="font-size:16px; font-weight:800; color:#0f172a;">Layar Sales Terkunci</div>
+            <div style="font-size:11.5px; color:#64748b;">${window.ArbaUtils.escapeHtml(user.name)} · ${qLen} antrean offline aman</div>
+          </div>
+        </div>
+        <p style="font-size:12px; color:#475569; margin:0 0 14px 0;">
+          Perangkat tidak aktif selama batas waktu sesi. Masukkan <b>PIN Offline</b> (atau Kata Sandi) untuk membuka kembali tanpa kehilangan antrean offline.
+        </p>
+        <div id="pin-lock-err" style="display:none; padding:9px 11px; border-radius:8px; background:#fef2f2; border:1px solid #fecaca; color:#b91c1c; font-size:11.5px; font-weight:600; margin-bottom:12px;"></div>
+        <form id="arba-pin-lock-form" style="display:flex; flex-direction:column; gap:12px;">
+          <input
+            id="pin-lock-input"
+            type="password"
+            required
+            inputmode="numeric"
+            placeholder="Masukkan PIN Offline / Password"
+            style="width:100%; padding:11px 12px; border-radius:10px; border:1.5px solid #cbd5e1; font-family:monospace; font-size:16px; text-align:center; letter-spacing:0.15em; background:#f8fafc; box-sizing:border-box;"
+          />
+          <button type="submit" style="width:100%; padding:11px; border-radius:10px; border:0; background:#005c55; color:#ffffff; font-size:13px; font-weight:700; cursor:pointer;">
+            Buka Kunci Layar
+          </button>
+        </form>
+        <button id="pin-lock-full-logout" type="button" style="width:100%; margin-top:10px; padding:8px; background:transparent; border:0; color:#64748b; font-size:11.5px; font-weight:600; cursor:pointer;">
+          Keluar Penuh &amp; Ganti Akun
+        </button>
+      </div>
+    `;
+
+    var pinInput = document.getElementById('pin-lock-input');
+    if (pinInput) setTimeout(function () { pinInput.focus(); }, 40);
+
+    var form = document.getElementById('arba-pin-lock-form');
+    if (form) {
+      form.onsubmit = function (e) {
+        e.preventDefault();
+        var val = document.getElementById('pin-lock-input').value;
+        var check = findUserByCredentials(user.username || user.id, val);
+        if (!check.ok) {
+          var errEl = document.getElementById('pin-lock-err');
+          if (errEl) {
+            errEl.textContent = 'PIN atau Kata Sandi tidak sesuai.';
+            errEl.style.display = 'block';
+          }
+          return;
+        }
+        hidePinLockOverlay();
+        sendKeepalivePing();
+      };
+    }
+
+    var fullOut = document.getElementById('pin-lock-full-logout');
+    if (fullOut) {
+      fullOut.onclick = function () {
+        hidePinLockOverlay();
+        window.ArbaStore.logoutUser();
+        showLoginPortal();
+      };
+    }
+  }
+
+  function startIdleMonitor() {
+    if (!idleListenersAttached && typeof window !== 'undefined') {
+      idleListenersAttached = true;
+      ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'click'].forEach(function (evName) {
+        window.addEventListener(evName, function () { recordUserActivity(false); }, { passive: true });
+      });
+    }
+    recordUserActivity(true);
+    if (idleCheckInterval) clearInterval(idleCheckInterval);
+    idleCheckInterval = setInterval(function () {
+      var st = window.ArbaStore ? window.ArbaStore.getState() : null;
+      var user = st && st.currentUser;
+      if (!user) {
+        hideIdleWarningOverlay();
+        hidePinLockOverlay();
+        return;
+      }
+      if (isPinLocked) return;
+
+      var limitMs = getRoleIdleTimeoutMs(user.role);
+      var elapsed = Date.now() - getLastActivityTs();
+      var remaining = limitMs - elapsed;
+
+      if (remaining <= 0) {
+        hideIdleWarningOverlay();
+        if (user.role === 'field-sales') {
+          showPinLockScreen(user);
+        } else {
+          window.ArbaStore.logoutUser({ reason: 'idle_timeout' });
+          showLoginPortal('Sesi Anda diakhiri otomatis karena tidak ada aktivitas demi keamanan data. Antrean offline (jika ada) tetap tersimpan aman.');
+        }
+        return;
+      }
+
+      if (remaining <= IDLE_WARNING_MS) {
+        showIdleWarningOverlay(Math.max(1, Math.ceil(remaining / 1000)), user);
+      } else {
+        hideIdleWarningOverlay();
+      }
+    }, 1000);
+  }
+
+  function stopIdleMonitor() {
+    if (idleCheckInterval) {
+      clearInterval(idleCheckInterval);
+      idleCheckInterval = null;
+    }
+    hideIdleWarningOverlay();
+    hidePinLockOverlay();
+  }
+
   function init() {
     var st = window.ArbaStore.getState();
     updateAppShellVisibility();
     if (!st.currentUser) {
       showLoginPortal();
+    } else {
+      startIdleMonitor();
     }
   }
 
   window.ArbaAuth = {
     init: init,
     authenticate: authenticate,
+    verify2fa: verify2fa,
+    getRoleIdleTimeoutMs: getRoleIdleTimeoutMs,
+    startIdleMonitor: startIdleMonitor,
+    stopIdleMonitor: stopIdleMonitor,
+    recordUserActivity: recordUserActivity,
     showLoginPortal: showLoginPortal,
     hideLoginPortal: hideLoginPortal,
     openProfileModal: openProfileModal,

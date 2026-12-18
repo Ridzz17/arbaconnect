@@ -279,7 +279,166 @@ async function sendWhatsAppMessage(phone62, text) {
   }
 }
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const ROLE_IDLE_TIMEOUT_MS = {
+  'super-admin': 20 * 60 * 1000,
+  'executive': 20 * 60 * 1000,
+  'inventory': 45 * 60 * 1000,
+  'sales-ops': 45 * 60 * 1000,
+  'field-sales': 6 * 60 * 60 * 1000
+};
+const TOTP_RECOMMENDED_ROLES = new Set(['super-admin', 'executive', 'inventory']);
 const revokedTokens = new Set();
+const sessionActivityMap = new Map();
+
+function getRoleIdleTimeoutMs(role) {
+  return ROLE_IDLE_TIMEOUT_MS[role] || (45 * 60 * 1000);
+}
+
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+function base32Encode(buffer) {
+  const bytes = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+  let bits = 0;
+  let value = 0;
+  let output = '';
+  for (let i = 0; i < bytes.length; i++) {
+    value = (value << 8) | bytes[i];
+    bits += 8;
+    while (bits >= 5) {
+      output += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) {
+    output += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  }
+  return output;
+}
+
+function base32Decode(str) {
+  const clean = String(str || '').toUpperCase().replace(/[\s=-]+/g, '');
+  let bits = 0;
+  let value = 0;
+  const out = [];
+  for (let i = 0; i < clean.length; i++) {
+    const idx = BASE32_ALPHABET.indexOf(clean[i]);
+    if (idx === -1) continue;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(out);
+}
+
+function generateTotpSecret() {
+  return base32Encode(crypto.randomBytes(20));
+}
+
+function generateTotpCode(secretBase32, timeStepOffset = 0, timestampMs = Date.now()) {
+  const key = base32Decode(secretBase32);
+  if (!key.length) return '';
+  const counter = Math.floor(timestampMs / 1000 / 30) + Number(timeStepOffset || 0);
+  const msg = Buffer.alloc(8);
+  const high = Math.floor(counter / 0x100000000);
+  const low = counter >>> 0;
+  msg.writeUInt32BE(high, 0);
+  msg.writeUInt32BE(low, 4);
+  const hmac = crypto.createHmac('sha1', key).update(msg).digest();
+  const offset = hmac[hmac.length - 1] & 0x0f;
+  const binCode =
+    ((hmac[offset] & 0x7f) << 24) |
+    ((hmac[offset + 1] & 0xff) << 16) |
+    ((hmac[offset + 2] & 0xff) << 8) |
+    (hmac[offset + 3] & 0xff);
+  return String(binCode % 1000000).padStart(6, '0');
+}
+
+function verifyTotpCode(secretBase32, code, window = 1) {
+  const cleanCode = String(code || '').replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(cleanCode) || !secretBase32) return false;
+  const codeBuf = Buffer.from(cleanCode, 'utf8');
+  for (let offset = -window; offset <= window; offset++) {
+    const candidate = generateTotpCode(secretBase32, offset);
+    if (candidate.length === codeBuf.length && crypto.timingSafeEqual(Buffer.from(candidate, 'utf8'), codeBuf)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function generateRecoveryCodes(count = 6) {
+  const codes = [];
+  for (let i = 0; i < count; i++) {
+    const raw = crypto.randomBytes(4).toString('hex').toUpperCase();
+    codes.push(`${raw.slice(0, 4)}-${raw.slice(4, 8)}`);
+  }
+  return codes;
+}
+
+function issueMfaChallengeToken(user) {
+  const payloadObj = {
+    type: 'mfa_challenge',
+    sub: user.id,
+    iat: Date.now(),
+    exp: Date.now() + 5 * 60 * 1000,
+    jti: crypto.randomBytes(10).toString('hex')
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', SERVER_AUTH_SECRET).update(payloadB64).digest('base64url');
+  return `${payloadB64}.${sig}`;
+}
+
+function verifyMfaChallengeToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', SERVER_AUTH_SECRET).update(payloadB64).digest('base64url');
+  if (sig.length !== expectedSig.length) return null;
+  try {
+    if (!crypto.timingSafeEqual(Buffer.from(sig, 'utf8'), Buffer.from(expectedSig, 'utf8'))) {
+      return null;
+    }
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    if (!payload || payload.type !== 'mfa_challenge' || !payload.sub || !payload.exp || Date.now() > payload.exp) {
+      return null;
+    }
+    return payload;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function verifyAndConsumeUserMfaCode(centralState, user, rawCode) {
+  const code = String(rawCode || '').trim();
+  if (!code || !user || !user.totpSecret) {
+    return { ok: false, usedRecoveryCode: false };
+  }
+  const digitsOnly = code.replace(/\s+/g, '');
+  if (verifyTotpCode(user.totpSecret, digitsOnly)) {
+    return { ok: true, usedRecoveryCode: false };
+  }
+  const normalizedRecovery = code.toUpperCase().replace(/\s+/g, '');
+  if (Array.isArray(user.totpRecoveryHashes) && user.totpRecoveryHashes.length > 0) {
+    for (let i = 0; i < user.totpRecoveryHashes.length; i++) {
+      if (verifyCredentialHash(normalizedRecovery, null, user.totpRecoveryHashes[i])) {
+        user.totpRecoveryHashes.splice(i, 1);
+        recordServerAuditLog(centralState, {
+          action: '2FA_RECOVERY_USED',
+          actor: user.name,
+          actorRole: user.title || user.role,
+          details: `Login menggunakan kode pemulihan 2FA (sisa ${user.totpRecoveryHashes.length} kode)`
+        });
+        await persistCentralStateEverywhere(centralState);
+        return { ok: true, usedRecoveryCode: true };
+      }
+    }
+  }
+  return { ok: false, usedRecoveryCode: false };
+}
 
 const SECURITY_CSP_POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com/leaflet@1.9.4/dist/leaflet.js https://vercel.live; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com/leaflet@1.9.4/dist/leaflet.css; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://unpkg.com; connect-src 'self' https://router.project-osrm.org https://*.tile.openstreetmap.org https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com https://vercel.live; worker-src 'self'; manifest-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests";
 const SECURITY_PERMISSIONS_POLICY = 'camera=(self), geolocation=(self), microphone=(), payment=(), usb=(), interest-cohort=()';
@@ -346,6 +505,7 @@ function revokeSessionToken(token) {
     if (parts.length === 2) {
       const payload = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
       if (payload && payload.exp) expMs = Number(payload.exp) || expMs;
+      if (payload && payload.jti) sessionActivityMap.delete(payload.jti);
     }
     const tokenHash = hashTokenForRevocation(token);
     db.prepare('INSERT OR REPLACE INTO revoked_tokens (token_hash, exp_ms) VALUES (?, ?)').run(tokenHash, expMs);
@@ -361,15 +521,17 @@ function getUserPasswordTag(user) {
 }
 
 function issueSessionToken(user) {
+  const now = Date.now();
   const payloadObj = {
     sub: user.id,
     username: user.username,
     role: user.role,
     pwdTag: getUserPasswordTag(user),
-    iat: Date.now(),
-    exp: Date.now() + SESSION_TTL_MS,
+    iat: now,
+    exp: now + SESSION_TTL_MS,
     jti: crypto.randomBytes(12).toString('hex')
   };
+  sessionActivityMap.set(payloadObj.jti, now);
   const payloadB64 = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
   const sig = crypto.createHmac('sha256', SERVER_AUTH_SECRET).update(payloadB64).digest('base64url');
   return `${payloadB64}.${sig}`;
@@ -448,11 +610,24 @@ function sanitizeUserRecord(u) {
   return copy;
 }
 
-function sanitizeUserForPublicList(u) {
+function sanitizeUserForClient(u, includeOwnHashes = false) {
   const copy = sanitizeUserRecord(u);
-  delete copy.passwordHash;
-  delete copy.pinHash;
+  if (!copy || typeof copy !== 'object') return copy;
+  copy.totpEnabled = Boolean(copy.totpEnabled);
+  copy.totpRequired = TOTP_RECOMMENDED_ROLES.has(copy.role);
+  copy.totpRecoveryCount = Array.isArray(copy.totpRecoveryHashes) ? copy.totpRecoveryHashes.length : 0;
+  delete copy.totpSecret;
+  delete copy.totpPendingSecret;
+  delete copy.totpRecoveryHashes;
+  if (!includeOwnHashes) {
+    delete copy.passwordHash;
+    delete copy.pinHash;
+  }
   return copy;
+}
+
+function sanitizeUserForPublicList(u) {
+  return sanitizeUserForClient(u, false);
 }
 
 function sanitizeStateForClient(state, callerUser) {
@@ -461,13 +636,9 @@ function sanitizeStateForClient(state, callerUser) {
   const callerId = callerUser && callerUser.id ? String(callerUser.id) : null;
   if (Array.isArray(copy.users)) {
     copy.users = copy.users.map((u) => {
-      const clean = sanitizeUserRecord(u);
-      // Hanya sertakan passwordHash & pinHash milik user yang sedang login (agar offline PIN/password check miliknya tetap berfungsi tanpa membocorkan hash milik Super Admin / user lain)
-      if (!callerId || clean.id !== callerId) {
-        delete clean.passwordHash;
-        delete clean.pinHash;
-      }
-      return clean;
+      const isSelf = Boolean(callerId && u && u.id === callerId);
+      // Hanya sertakan passwordHash & pinHash milik user yang sedang login, dan jangan pernah bocorkan secret 2FA ke klien
+      return sanitizeUserForClient(u, isSelf);
     });
   }
   return copy;
@@ -504,6 +675,11 @@ function pruneSecurityCaches() {
   for (const [k, v] of loginAttempts.entries()) {
     if (!v || (now - (v.lastAttempt || 0)) > LOCKOUT_MS * 4) {
       loginAttempts.delete(k);
+    }
+  }
+  for (const [jti, lastActive] of sessionActivityMap.entries()) {
+    if (!lastActive || (now - lastActive) > SESSION_TTL_MS) {
+      sessionActivityMap.delete(jti);
     }
   }
   for (const tok of revokedTokens) {
@@ -1964,6 +2140,12 @@ function applyMutationOnCentralState(state, mutation, callerUser) {
           incoming.pinHash = hashCredential(incoming.pin);
           delete incoming.pin;
         }
+        delete incoming.totpSecret;
+        delete incoming.totpPendingSecret;
+        delete incoming.totpRecoveryHashes;
+        delete incoming.totpEnabled;
+        delete incoming.totpRequired;
+        delete incoming.totpRecoveryCount;
         incoming.badgeColor = sanitizeHexColor(incoming.badgeColor, idx !== -1 ? state.users[idx].badgeColor : '#005c55');
         if (idx !== -1) {
           state.users[idx] = sanitizeUserRecord(Object.assign({}, state.users[idx], incoming));
@@ -2309,7 +2491,29 @@ function authenticateRequest(req, parsedUrl) {
   if (claims.pwdTag && claims.pwdTag !== getUserPasswordTag(user)) {
     return { ok: false, status: 401, message: 'Kredensial akun telah berubah. Silakan login kembali dengan kata sandi terbaru.' };
   }
-  return { ok: true, user: sanitizeUserRecord(user), rawUser: user, token, claims };
+  const idleLimitMs = getRoleIdleTimeoutMs(user.role);
+  const now = Date.now();
+  const lastActive = (claims.jti && sessionActivityMap.get(claims.jti)) || claims.iat || now;
+  if (now - lastActive > idleLimitMs) {
+    revokeSessionToken(token);
+    return {
+      ok: false,
+      status: 401,
+      code: 'SESSION_IDLE_EXPIRED',
+      message: 'Sesi berakhir otomatis karena tidak ada aktivitas. Silakan login kembali.'
+    };
+  }
+  if (claims.jti && (!parsedUrl || parsedUrl.pathname !== '/api/events')) {
+    sessionActivityMap.set(claims.jti, now);
+  }
+  return {
+    ok: true,
+    user: sanitizeUserForClient(user, true),
+    rawUser: user,
+    token,
+    claims,
+    idleTimeoutMs: idleLimitMs
+  };
 }
 
 const ROLE_ALLOWED_MUTATIONS = {
@@ -2790,6 +2994,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const q = String(body.identifier || '').trim().toLowerCase();
       const pw = String(body.password || '').trim();
+      const totpCode = String(body.totpCode || '').trim();
       const clientIp = getClientIp(req);
       const attemptKey = `${clientIp}:${q}`;
       const accountKey = `acct:${q}`;
@@ -2850,11 +3055,40 @@ const server = http.createServer(async (req, res) => {
         }, req);
       }
 
+      let usedRecoveryCode = false;
+      if (matched.totpEnabled === true && matched.totpSecret) {
+        if (!totpCode) {
+          return sendJson(res, 200, {
+            status: 'mfa_required',
+            mfaToken: issueMfaChallengeToken(matched),
+            userPreview: {
+              id: matched.id,
+              name: matched.name,
+              username: matched.username,
+              role: matched.role
+            }
+          }, req);
+        }
+        const mfaRes = await verifyAndConsumeUserMfaCode(centralState, matched, totpCode);
+        if (!mfaRes.ok) {
+          const prev = loginAttempts.get(attemptKey) || { count: 0 };
+          loginAttempts.set(attemptKey, { count: prev.count + 1, lastAttempt: Date.now() });
+          const prevAcct = loginAttempts.get(accountKey) || { count: 0 };
+          loginAttempts.set(accountKey, { count: prevAcct.count + 1, lastAttempt: Date.now() });
+          return sendJson(res, 401, {
+            status: 'error',
+            message: 'Kode Authenticator (2FA) atau Kode Pemulihan tidak valid.'
+          }, req);
+        }
+        usedRecoveryCode = mfaRes.usedRecoveryCode;
+      }
+
       loginAttempts.delete(attemptKey);
       loginAttempts.delete(accountKey);
 
       const sessionToken = issueSessionToken(matched);
-      const safeUser = sanitizeUserRecord(matched);
+      const safeUser = sanitizeUserForClient(matched, true);
+      const idleTimeoutMs = getRoleIdleTimeoutMs(matched.role);
 
       // Pastikan juga user tercatat di tabel SQL `users`
       const sqlUser = db.prepare('SELECT id, username, nama, email, peran, aktif FROM users WHERE email = ? OR id = ?').get(matched.email, matched.id);
@@ -2863,6 +3097,8 @@ const server = http.createServer(async (req, res) => {
         status: 'ok',
         token: sessionToken,
         user: safeUser,
+        idleTimeoutMs,
+        usedRecoveryCode,
         sqlRecord: sqlUser || null,
         timestamp: new Date().toISOString()
       }, req, {
@@ -2871,6 +3107,223 @@ const server = http.createServer(async (req, res) => {
     } catch (err) {
       return sendJson(res, 500, { status: 'error', message: err.message }, req);
     }
+  }
+
+  if (pathname === '/api/auth/verify-2fa' && req.method === 'POST') {
+    try {
+      await ensureCloudKvHydrated();
+      pruneSecurityCaches();
+      const body = await readJsonBody(req);
+      const mfaToken = String(body.mfaToken || '').trim();
+      const code = String(body.code || '').trim();
+      const claims = verifyMfaChallengeToken(mfaToken);
+      if (!claims) {
+        return sendJson(res, 401, {
+          status: 'error',
+          message: 'Tantangan 2FA sudah kedaluwarsa. Silakan masukkan ulang username dan kata sandi.'
+        }, req);
+      }
+
+      const clientIp = getClientIp(req);
+      const mfaKey = `${clientIp}:mfa:${claims.sub}`;
+      const attemptInfo = loginAttempts.get(mfaKey);
+      if (attemptInfo && attemptInfo.count >= MAX_LOGIN_ATTEMPTS && (Date.now() - attemptInfo.lastAttempt) < LOCKOUT_MS) {
+        const waitSec = Math.max(1, Math.ceil((LOCKOUT_MS - (Date.now() - attemptInfo.lastAttempt)) / 1000));
+        return sendJson(res, 429, {
+          status: 'error',
+          message: `Terlalu banyak percobaan kode 2FA salah. Tunggu ${waitSec} detik lagi.`
+        }, req);
+      }
+
+      const centralState = getCentralState();
+      const user = (centralState.users || []).find((u) => u.id === claims.sub);
+      if (!user || user.active === false || !user.totpEnabled || !user.totpSecret) {
+        return sendJson(res, 403, { status: 'error', message: 'Konfigurasi 2FA pengguna tidak ditemukan atau akun nonaktif.' }, req);
+      }
+
+      const mfaRes = await verifyAndConsumeUserMfaCode(centralState, user, code);
+      if (!mfaRes.ok) {
+        const prev = loginAttempts.get(mfaKey) || { count: 0 };
+        loginAttempts.set(mfaKey, { count: prev.count + 1, lastAttempt: Date.now() });
+        return sendJson(res, 401, {
+          status: 'error',
+          message: 'Kode 6-digit Authenticator atau Kode Pemulihan tidak sesuai.'
+        }, req);
+      }
+
+      loginAttempts.delete(mfaKey);
+      const sessionToken = issueSessionToken(user);
+      const safeUser = sanitizeUserForClient(user, true);
+      const idleTimeoutMs = getRoleIdleTimeoutMs(user.role);
+      const sqlUser = db.prepare('SELECT id, username, nama, email, peran, aktif FROM users WHERE email = ? OR id = ?').get(user.email, user.id);
+
+      return sendJson(res, 200, {
+        status: 'ok',
+        token: sessionToken,
+        user: safeUser,
+        idleTimeoutMs,
+        usedRecoveryCode: mfaRes.usedRecoveryCode,
+        sqlRecord: sqlUser || null,
+        timestamp: new Date().toISOString()
+      }, req, {
+        'Set-Cookie': buildSessionCookieHeader(encodeURIComponent(sessionToken), 86400, req)
+      });
+    } catch (err) {
+      return sendJson(res, 500, { status: 'error', message: err.message }, req);
+    }
+  }
+
+  if (pathname === '/api/auth/keepalive' && req.method === 'POST') {
+    const auth = authenticateRequest(req, parsedUrl);
+    if (!auth.ok) {
+      return sendJson(res, auth.status, { status: 'error', code: auth.code, message: auth.message }, req);
+    }
+    if (auth.claims && auth.claims.jti) {
+      sessionActivityMap.set(auth.claims.jti, Date.now());
+    }
+    return sendJson(res, 200, {
+      status: 'ok',
+      idleTimeoutMs: auth.idleTimeoutMs,
+      lastActive: Date.now()
+    }, req);
+  }
+
+  if (pathname === '/api/auth/2fa/setup' && req.method === 'POST') {
+    await ensureCloudKvHydrated();
+    const auth = authenticateRequest(req, parsedUrl);
+    if (!auth.ok) {
+      return sendJson(res, auth.status, { status: 'error', code: auth.code, message: auth.message }, req);
+    }
+    const centralState = getCentralState();
+    const user = (centralState.users || []).find((u) => u.id === auth.user.id);
+    if (!user) return sendJson(res, 404, { status: 'error', message: 'User tidak ditemukan.' }, req);
+
+    const secret = generateTotpSecret();
+    user.totpPendingSecret = secret;
+    await persistCentralStateEverywhere(centralState);
+
+    const accountLabel = `ArbaConnect:${user.email || user.username}`;
+    const otpauthUri = `otpauth://totp/${encodeURIComponent(accountLabel)}?secret=${secret}&issuer=${encodeURIComponent('ArbaConnect ERP')}&algorithm=SHA1&digits=6&period=30`;
+
+    return sendJson(res, 200, {
+      status: 'ok',
+      secret,
+      otpauthUri
+    }, req);
+  }
+
+  if (pathname === '/api/auth/2fa/enable' && req.method === 'POST') {
+    await ensureCloudKvHydrated();
+    const auth = authenticateRequest(req, parsedUrl);
+    if (!auth.ok) {
+      return sendJson(res, auth.status, { status: 'error', code: auth.code, message: auth.message }, req);
+    }
+    const body = await readJsonBody(req);
+    const code = String(body.code || '').trim();
+    const centralState = getCentralState();
+    const user = (centralState.users || []).find((u) => u.id === auth.user.id);
+    if (!user || !user.totpPendingSecret) {
+      return sendJson(res, 400, { status: 'error', message: 'Belum ada sesi setup 2FA yang aktif. Klik Aktifkan Authenticator terlebih dahulu.' }, req);
+    }
+    if (!verifyTotpCode(user.totpPendingSecret, code)) {
+      return sendJson(res, 400, { status: 'error', message: 'Kode 6-digit Authenticator tidak cocok. Pastikan jam perangkat Anda akurat.' }, req);
+    }
+
+    const recoveryCodes = generateRecoveryCodes(6);
+    user.totpSecret = user.totpPendingSecret;
+    user.totpEnabled = true;
+    delete user.totpPendingSecret;
+    user.totpRecoveryHashes = recoveryCodes.map((c) => hashCredential(c));
+
+    recordServerAuditLog(centralState, {
+      action: '2FA_ENABLED',
+      actor: user.name,
+      actorRole: user.title || user.role,
+      details: `Mengaktifkan autentikasi 2FA (TOTP) untuk akun @${user.username}`
+    });
+    await persistCentralStateEverywhere(centralState);
+
+    return sendJson(res, 200, {
+      status: 'ok',
+      user: sanitizeUserForClient(user, true),
+      recoveryCodes
+    }, req);
+  }
+
+  if (pathname === '/api/auth/2fa/disable' && req.method === 'POST') {
+    await ensureCloudKvHydrated();
+    const auth = authenticateRequest(req, parsedUrl);
+    if (!auth.ok) {
+      return sendJson(res, auth.status, { status: 'error', code: auth.code, message: auth.message }, req);
+    }
+    const body = await readJsonBody(req);
+    const password = String(body.password || '').trim();
+    const code = String(body.code || '').trim();
+    const centralState = getCentralState();
+    const user = (centralState.users || []).find((u) => u.id === auth.user.id);
+    if (!user) return sendJson(res, 404, { status: 'error', message: 'User tidak ditemukan.' }, req);
+
+    if (!verifyCredentialHash(password, user.password, user.passwordHash)) {
+      return sendJson(res, 401, { status: 'error', message: 'Kata sandi saat ini tidak sesuai.' }, req);
+    }
+    const mfaRes = await verifyAndConsumeUserMfaCode(centralState, user, code);
+    if (!mfaRes.ok) {
+      return sendJson(res, 401, { status: 'error', message: 'Kode Authenticator atau Kode Pemulihan tidak sesuai.' }, req);
+    }
+
+    user.totpEnabled = false;
+    delete user.totpSecret;
+    delete user.totpPendingSecret;
+    delete user.totpRecoveryHashes;
+
+    recordServerAuditLog(centralState, {
+      action: '2FA_DISABLED',
+      actor: user.name,
+      actorRole: user.title || user.role,
+      details: `Menonaktifkan autentikasi 2FA (TOTP) untuk akun @${user.username}`
+    });
+    await persistCentralStateEverywhere(centralState);
+
+    return sendJson(res, 200, {
+      status: 'ok',
+      user: sanitizeUserForClient(user, true)
+    }, req);
+  }
+
+  if (pathname === '/api/auth/2fa/reset' && req.method === 'POST') {
+    await ensureCloudKvHydrated();
+    const auth = authenticateRequest(req, parsedUrl);
+    if (!auth.ok) {
+      return sendJson(res, auth.status, { status: 'error', code: auth.code, message: auth.message }, req);
+    }
+    if (auth.user.role !== 'super-admin' && auth.user.role !== 'executive') {
+      return sendJson(res, 403, { status: 'error', message: 'Akses ditolak: Hanya Super Admin atau Direktur yang dapat mereset 2FA pengguna.' }, req);
+    }
+    const body = await readJsonBody(req);
+    const targetId = String(body.userId || '').trim();
+    const centralState = getCentralState();
+    const target = (centralState.users || []).find((u) => u.id === targetId);
+    if (!target) {
+      return sendJson(res, 404, { status: 'error', message: 'Pengguna target tidak ditemukan.' }, req);
+    }
+
+    target.totpEnabled = false;
+    delete target.totpSecret;
+    delete target.totpPendingSecret;
+    delete target.totpRecoveryHashes;
+
+    recordServerAuditLog(centralState, {
+      action: '2FA_ADMIN_RESET',
+      actor: auth.user.name,
+      actorRole: auth.user.title || auth.user.role,
+      details: `Mereset 2FA (TOTP) milik akun @${target.username} (${target.name})`
+    });
+    await persistCentralStateEverywhere(centralState);
+
+    return sendJson(res, 200, {
+      status: 'ok',
+      user: sanitizeUserForClient(target, false)
+    }, req);
   }
 
   // 4) Endpoint Sinkronisasi Batch Offline -> Online (`POST /api/sync` - Wajib Terautentikasi & RBAC)
@@ -3191,6 +3644,9 @@ module.exports = {
   issueSessionToken,
   verifySessionToken,
   sanitizeStateForClient,
-  sendWhatsAppMessage
+  sendWhatsAppMessage,
+  generateTotpSecret,
+  generateTotpCode,
+  verifyTotpCode
 };
 
