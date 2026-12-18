@@ -43,6 +43,7 @@ function createInMemoryFallbackDb() {
   const revokedMap = new Map();
   const mutationsMap = new Map();
   const auditLogsList = [];
+  const aiChatMap = new Map();
   return {
     isFallbackMemory: true,
     exec() {},
@@ -74,12 +75,17 @@ function createInMemoryFallbackDb() {
           }
           return undefined;
         },
-        all() {
+        all(...args) {
           if (q.includes('from sync_mutations_log')) {
             return Array.from(mutationsMap.values()).slice(-30).reverse();
           }
           if (q.includes('from audit_logs')) {
             return auditLogsList.slice(0, 100);
+          }
+          if (q.includes('from ai_chat_history')) {
+            const list = aiChatMap.get(args[0]) || [];
+            const limit = Number(args[1]) || 30;
+            return list.slice(-limit).reverse();
           }
           return [];
         },
@@ -119,6 +125,28 @@ function createInMemoryFallbackDb() {
             });
           } else if (q.includes('delete from sync_mutations_log')) {
             mutationsMap.clear();
+          } else if (q.includes('into ai_chat_history')) {
+            const uid = args[1];
+            const list = aiChatMap.get(uid) || [];
+            list.push({
+              id: args[0],
+              user_id: uid,
+              role: args[2],
+              content: args[3],
+              mode: args[4],
+              created_at: args[5]
+            });
+            if (list.length > 30) aiChatMap.set(uid, list.slice(-30));
+            else aiChatMap.set(uid, list);
+          } else if (q.includes('delete from ai_chat_history')) {
+            if (!q.includes('not in')) {
+              aiChatMap.delete(args[0]);
+            } else {
+              const uid = args[0];
+              const lim = Number(args[2]) || 30;
+              const list = aiChatMap.get(uid) || [];
+              if (list.length > lim) aiChatMap.set(uid, list.slice(-lim));
+            }
           }
           return { changes: 1 };
         }
@@ -581,6 +609,56 @@ function generateLocalServerAiReply(message, state, user, erpContext) {
     '- Untuk tanya jawab generatif bebas tanpa batas topik, aktifkan `GEMINI_API_KEY` pada file `.env` server.'
   ].join('\n');
 }
+const MAX_AI_HISTORY_PER_USER = 30;
+
+function getUserAiChatHistory(userId) {
+  if (!userId) return [];
+  try {
+    const rows = db.prepare(
+      'SELECT role, content, mode, created_at FROM ai_chat_history WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?'
+    ).all(String(userId), MAX_AI_HISTORY_PER_USER);
+    return (Array.isArray(rows) ? rows : []).reverse().map((r) => ({
+      role: r.role === 'user' ? 'user' : 'assistant',
+      text: String(r.content || ''),
+      mode: r.mode || 'Hybrid Lokal',
+      createdAt: r.created_at || ''
+    }));
+  } catch (err) {
+    console.warn('[ArbaCopilot] Gagal memuat riwayat chat:', err.message);
+    return [];
+  }
+}
+
+function appendUserAiChatTurn(userId, userText, assistantText, modeLabel) {
+  if (!userId) return;
+  try {
+    const uid = String(userId);
+    const nowMs = Date.now();
+    const uId = `AIC-U-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const aId = `AIC-A-${(nowMs + 1).toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const ins = db.prepare(
+      'INSERT INTO ai_chat_history (id, user_id, role, content, mode, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    ins.run(uId, uid, 'user', String(userText || '').slice(0, 1500), null, new Date(nowMs).toISOString());
+    ins.run(aId, uid, 'assistant', String(assistantText || '').slice(0, 4000), String(modeLabel || 'Hybrid Lokal'), new Date(nowMs + 1).toISOString());
+
+    db.prepare(
+      'DELETE FROM ai_chat_history WHERE user_id = ? AND id NOT IN (SELECT id FROM ai_chat_history WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)'
+    ).run(uid, uid, MAX_AI_HISTORY_PER_USER);
+  } catch (err) {
+    console.warn('[ArbaCopilot] Gagal menyimpan riwayat chat:', err.message);
+  }
+}
+
+function clearUserAiChatHistory(userId) {
+  if (!userId) return;
+  try {
+    db.prepare('DELETE FROM ai_chat_history WHERE user_id = ?').run(String(userId));
+  } catch (err) {
+    console.warn('[ArbaCopilot] Gagal menghapus riwayat chat:', err.message);
+  }
+}
+
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const ROLE_IDLE_TIMEOUT_MS = {
   'super-admin': 20 * 60 * 1000,
@@ -1282,6 +1360,17 @@ function initRelationalSchema() {
       notes           TEXT,
       collected_at    TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    -- 17. Tabel Riwayat Chat ArbaCopilot AI Per User (Terisolasi Per Akun)
+    CREATE TABLE IF NOT EXISTS ai_chat_history (
+      id              TEXT PRIMARY KEY,
+      user_id         TEXT NOT NULL,
+      role            TEXT NOT NULL,
+      content         TEXT NOT NULL,
+      mode            TEXT,
+      created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_chat_user_time ON ai_chat_history(user_id, created_at DESC);
   `);
 }
 
@@ -3093,7 +3182,7 @@ function sendJson(res, statusCode, body, req, extraHeaders) {
     'X-Robots-Tag': 'noindex, nofollow, noarchive',
     'Access-Control-Allow-Origin': getAllowedCorsOrigin(req),
     'Access-Control-Allow-Credentials': 'true',
-    'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Arba-Token',
     'Vary': 'Origin'
   }, extraHeaders || {}));
@@ -3440,7 +3529,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': getAllowedCorsOrigin(req),
       'Access-Control-Allow-Credentials': 'true',
-      'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Arba-Token',
       'Vary': 'Origin'
     });
@@ -4193,6 +4282,7 @@ const server = http.createServer(async (req, res) => {
             user: auth.user
           });
           if (geminiReply && geminiReply.text) {
+            appendUserAiChatTurn(auth.user.id, userMessage, geminiReply.text, 'Gemini AI');
             return sendJson(res, 200, {
               status: 'ok',
               mode: 'gemini-ai',
@@ -4215,6 +4305,7 @@ const server = http.createServer(async (req, res) => {
           }
           console.warn('[ArbaCopilot] Gemini API fallback ke Local Engine:', errMsg);
           const fallbackText = generateLocalServerAiReply(userMessage, state, auth.user, erpContext);
+          appendUserAiChatTurn(auth.user.id, userMessage, fallbackText, 'Fallback Lokal · ' + fallbackReason);
           return sendJson(res, 200, {
             status: 'ok',
             mode: 'local-fallback',
@@ -4227,6 +4318,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       const localText = generateLocalServerAiReply(userMessage, state, auth.user, erpContext);
+      appendUserAiChatTurn(auth.user.id, userMessage, localText, 'Hybrid Lokal');
       return sendJson(res, 200, {
         status: 'ok',
         mode: 'local-engine',
@@ -4236,6 +4328,25 @@ const server = http.createServer(async (req, res) => {
     } catch (err) {
       return sendJson(res, 400, { status: 'error', message: 'Gagal memproses pesan ArbaCopilot: ' + err.message }, req);
     }
+  }
+
+  // 6C) Riwayat Chat ArbaCopilot Per User (`GET /api/ai/history`, `DELETE /api/ai/history`, `POST /api/ai/history/clear`)
+  if (pathname === '/api/ai/history' && isGetOrHead) {
+    const auth = authenticateRequest(req, parsedUrl);
+    if (!auth.ok) {
+      return sendJson(res, auth.status, { status: 'error', message: auth.message }, req);
+    }
+    const historyMessages = getUserAiChatHistory(auth.user.id);
+    return sendJson(res, 200, { status: 'ok', messages: historyMessages }, req);
+  }
+
+  if ((pathname === '/api/ai/history' && req.method === 'DELETE') || (pathname === '/api/ai/history/clear' && req.method === 'POST')) {
+    const auth = authenticateRequest(req, parsedUrl);
+    if (!auth.ok) {
+      return sendJson(res, auth.status, { status: 'error', message: auth.message }, req);
+    }
+    clearUserAiChatHistory(auth.user.id);
+    return sendJson(res, 200, { status: 'ok', cleared: true }, req);
   }
 
   // Pastikan seluruh request HEAD pada endpoint selain GET/HEAD API di atas tidak mengeluarkan body (RFC 9110)

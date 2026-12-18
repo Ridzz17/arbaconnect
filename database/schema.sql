@@ -198,6 +198,16 @@ CREATE TABLE debt_collections (
     collected_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 14. Tabel Riwayat Chat ArbaCopilot AI Per Pengguna (Terisolasi Per User ID)
+CREATE TABLE ai_chat_history (
+    id              VARCHAR(48) PRIMARY KEY,
+    user_id         VARCHAR(64) NOT NULL,
+    role            VARCHAR(16) NOT NULL CHECK (role IN ('user', 'assistant')),
+    content         TEXT NOT NULL,
+    mode            VARCHAR(80),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE INDEX idx_orders_outlet_tanggal ON orders(outlet_id, tanggal DESC);
 CREATE INDEX idx_visits_sales_checkin  ON visits(sales_id, checkin_at DESC);
 CREATE INDEX idx_ledger_product_time   ON stock_ledger(product_id, created_at DESC);
@@ -205,3 +215,4 @@ CREATE INDEX idx_audit_logs_sku_batch  ON audit_logs(product_sku, no_batch, crea
 CREATE INDEX idx_audit_logs_actor_time ON audit_logs(actor, created_at DESC);
 CREATE INDEX idx_returns_outlet_status ON product_returns(outlet_id, status);
 CREATE INDEX idx_collections_outlet    ON debt_collections(outlet_id, collected_at DESC);
+CREATE INDEX idx_ai_chat_user_time     ON ai_chat_history(user_id, created_at DESC);

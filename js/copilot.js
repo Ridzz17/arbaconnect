@@ -10,6 +10,7 @@
   var activeModeLabel = 'Hybrid Lokal';
   var lastRenderedRole = null;
   var lastUserId = null;
+  var historyLoadedForUserId = null;
   var messages = [];
 
   var ROLE_QUICK_PROMPTS = {
@@ -354,6 +355,20 @@
       btnClear.onclick = function () {
         messages = [];
         render();
+        var stNow = window.ArbaStore ? window.ArbaStore.getState() : null;
+        var isHttp = typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol);
+        if (stNow && stNow.isOnline && isHttp && typeof fetch === 'function') {
+          var headers = {};
+          if (window.ArbaOfflineSync && typeof window.ArbaOfflineSync.getAuthToken === 'function') {
+            var tok = window.ArbaOfflineSync.getAuthToken();
+            if (tok) headers['Authorization'] = 'Bearer ' + tok;
+          }
+          fetch('/api/ai/history/clear', {
+            method: 'POST',
+            headers: headers,
+            credentials: 'same-origin'
+          }).catch(function () {});
+        }
       };
     }
 
@@ -458,8 +473,53 @@
     render();
   }
 
+  async function loadHistoryFromServer(userId, state) {
+    if (!userId || !state || !state.isOnline) return;
+    if (typeof window === 'undefined' || !/^https?:$/i.test(window.location.protocol)) return;
+    if (typeof fetch !== 'function' || historyLoadedForUserId === userId) return;
+
+    var tok = window.ArbaOfflineSync && typeof window.ArbaOfflineSync.getAuthToken === 'function'
+      ? window.ArbaOfflineSync.getAuthToken()
+      : null;
+    if (!tok) return;
+
+    historyLoadedForUserId = userId;
+    try {
+      var res = await fetch('/api/ai/history', {
+        method: 'GET',
+        headers: { 'Authorization': 'Bearer ' + tok },
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+      if (!res.ok) return;
+      var data = await res.json();
+      if (lastUserId !== userId) return;
+      if (data && Array.isArray(data.messages) && data.messages.length > 0) {
+        var inFlightMsgs = messages.filter(function (m) { return !m.isWelcome; });
+        messages = [];
+        ensureWelcomeMessage(state);
+        data.messages.forEach(function (hm) {
+          messages.push({
+            role: hm.role === 'user' ? 'user' : 'assistant',
+            text: String(hm.text || ''),
+            mode: hm.mode || 'Hybrid Lokal'
+          });
+        });
+        inFlightMsgs.forEach(function (im) { messages.push(im); });
+        render();
+      }
+    } catch (err) {
+      // Abaikan jika offline/jaringan terputus
+    }
+  }
+
   function open() {
     isOpen = true;
+    var st = window.ArbaStore ? window.ArbaStore.getState() : null;
+    if (st && st.currentUser) {
+      var uid = st.currentUser.id || st.currentUser.username || st.currentUser.name;
+      loadHistoryFromServer(uid, st);
+    }
     render();
     var inp = document.getElementById('copilot-input');
     if (inp) inp.focus();
@@ -481,6 +541,7 @@
       isSending = false;
       messages = [];
       lastUserId = null;
+      historyLoadedForUserId = null;
       lastRenderedRole = null;
       activeModeLabel = 'Hybrid Lokal';
       root.innerHTML = '';
@@ -492,10 +553,15 @@
       messages = [];
       isSending = false;
       lastUserId = currentUid;
+      historyLoadedForUserId = null;
       lastRenderedRole = nextRole;
       activeModeLabel = 'Hybrid Lokal';
       render();
+      loadHistoryFromServer(currentUid, state);
       return;
+    }
+    if (historyLoadedForUserId !== currentUid) {
+      loadHistoryFromServer(currentUid, state);
     }
     if (!root.innerHTML || nextRole !== lastRenderedRole) {
       render();
