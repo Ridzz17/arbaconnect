@@ -2649,6 +2649,34 @@ const server = http.createServer(async (req, res) => {
     }, req);
   }
 
+  // 1b) Proxy Routing Jalan Raya via Geoapify Routing API (menyembunyikan API Key di server)
+  if (req.method === 'GET' && pathname === '/api/route') {
+    const waypoints = String(parsedUrl.searchParams.get('waypoints') || '').trim();
+    const apiKey = String(process.env.GEOAPIFY_API_KEY || '').trim();
+
+    if (!apiKey) {
+      return sendJson(res, 503, { status: 'error', message: 'GEOAPIFY_API_KEY belum dikonfigurasi di server.' }, req);
+    }
+    if (!/^-?\d+(\.\d+)?,-?\d+(\.\d+)?(\|-?\d+(\.\d+)?,-?\d+(\.\d+)?){1,29}$/.test(waypoints)) {
+      return sendJson(res, 400, { status: 'error', message: 'Format waypoints tidak valid.' }, req);
+    }
+
+    try {
+      const geoUrl = `https://api.geoapify.com/v1/routing?waypoints=${encodeURIComponent(waypoints)}&mode=drive&apiKey=${encodeURIComponent(apiKey)}`;
+      const upstream = await fetch(geoUrl);
+      const rawText = await upstream.text();
+      let payload;
+      try {
+        payload = rawText ? JSON.parse(rawText) : { status: 'error', message: 'Respons kosong dari Geoapify Routing API.' };
+      } catch (parseErr) {
+        return sendJson(res, 502, { status: 'error', message: 'Respons Geoapify Routing API tidak valid.' }, req);
+      }
+      return sendJson(res, upstream.status, payload, req);
+    } catch (err) {
+      return sendJson(res, 502, { status: 'error', message: 'Gagal menghubungi Geoapify Routing API.' }, req);
+    }
+  }
+
   // 2) Ambil State Pusat (Wajib Terautentikasi & Tanpa Plaintext Kredensial)
   if (pathname === '/api/state' && isGetOrHead) {
     await ensureCloudKvHydrated();

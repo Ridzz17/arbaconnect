@@ -781,43 +781,58 @@
       if (typeof onDone === 'function') onDone(null);
       return;
     }
-    var coordStr = pointsList.map(function (pt) {
-      return Number(pt.lng).toFixed(5) + ',' + Number(pt.lat).toFixed(5);
-    }).join(';');
+    // Geoapify menggunakan format lat,lng dipisahkan tanda '|'
+    var waypointStr = pointsList.map(function (pt) {
+      return Number(pt.lat).toFixed(5) + ',' + Number(pt.lng).toFixed(5);
+    }).join('|');
 
-    if (osrmGeometryCache[coordStr]) {
-      if (typeof onDone === 'function') onDone(osrmGeometryCache[coordStr]);
+    if (osrmGeometryCache[waypointStr]) {
+      if (typeof onDone === 'function') onDone(osrmGeometryCache[waypointStr]);
       return;
     }
 
-    var osrmUrl = 'https://router.project-osrm.org/route/v1/driving/' + coordStr + '?overview=full&geometries=geojson&steps=true';
-    fetch(osrmUrl)
+    var routeUrl = '/api/route?waypoints=' + encodeURIComponent(waypointStr);
+    fetch(routeUrl)
       .then(function (res) { return res.json(); })
       .then(function (data) {
-        if (data && data.code === 'Ok' && data.routes && data.routes[0] && data.routes[0].geometry) {
-          var coords = data.routes[0].geometry.coordinates.map(function (c) {
-            return [c[1], c[0]]; // GeoJSON [lng, lat] -> Leaflet [lat, lng]
-          });
-          var legs = (data.routes[0].legs || []).map(function (lg) {
+        var feature = data && data.features && data.features[0];
+        if (feature && feature.geometry && feature.properties) {
+          var rawCoords = feature.geometry.coordinates || [];
+          var coords = [];
+          if (feature.geometry.type === 'MultiLineString') {
+            rawCoords.forEach(function (segment) {
+              segment.forEach(function (c) {
+                coords.push([c[1], c[0]]); // GeoJSON [lng, lat] -> Leaflet [lat, lng]
+              });
+            });
+          } else {
+            coords = rawCoords.map(function (c) {
+              return [c[1], c[0]];
+            });
+          }
+
+          var legs = (feature.properties.legs || []).map(function (lg) {
             var streetNames = [];
             (lg.steps || []).forEach(function (st) {
-              if (st.name && st.name.length > 2 && streetNames.indexOf(st.name) === -1) {
-                streetNames.push(st.name);
+              var roadName = (st.instruction && st.instruction.streets && st.instruction.streets[0]) || st.name || '';
+              if (roadName && roadName.length > 2 && streetNames.indexOf(roadName) === -1) {
+                streetNames.push(roadName);
               }
             });
             return {
-              distanceKm: Math.max(0.2, Math.round((lg.distance / 1000) * 10) / 10),
-              durationMin: Math.max(3, Math.round(lg.duration / 60)),
+              distanceKm: Math.max(0.2, Math.round(((lg.distance || 0) / 1000) * 10) / 10),
+              durationMin: Math.max(3, Math.round((lg.time || 0) / 60)),
               streetsSummary: streetNames.slice(0, 3).join(' → ')
             };
           });
+
           var parsed = {
             latLngs: coords,
-            totalRoadKm: Math.round((data.routes[0].distance / 1000) * 10) / 10,
-            totalDriveMin: Math.round(data.routes[0].duration / 60),
+            totalRoadKm: Math.round(((feature.properties.distance || 0) / 1000) * 10) / 10,
+            totalDriveMin: Math.round((feature.properties.time || 0) / 60),
             legs: legs
           };
-          osrmGeometryCache[coordStr] = parsed;
+          osrmGeometryCache[waypointStr] = parsed;
           if (typeof onDone === 'function') onDone(parsed);
         } else {
           if (typeof onDone === 'function') onDone(null);
@@ -1110,7 +1125,7 @@
 
           window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
-            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> • OSRM Road Routing • CV Arba\'in'
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> • Powered by <a href="https://www.geoapify.com/" target="_blank">Geoapify</a> • CV Arba\'in'
           }).addTo(map);
 
           var stopMarkers = {};
@@ -1203,7 +1218,7 @@
 
             var badgeEl = document.getElementById('tsp-route-engine-badge');
             if (badgeEl) {
-              badgeEl.textContent = 'GEOMETRI JALAN NYATA OSRM AKTIF';
+              badgeEl.textContent = 'GEOMETRI JALAN NYATA GEOAPIFY AKTIF';
             }
 
             // Perbarui jarak & waktu tempuh per segmen jalan nyata dari OSRM
