@@ -13,7 +13,7 @@
       if (typeof window !== 'undefined' && 'caches' in window) {
         window.caches.keys().then(function (keys) {
           keys.forEach(function (k) {
-            if (k.indexOf('arbaconnect-pwa-') === 0 && k !== 'arbaconnect-pwa-v32') {
+            if (k.indexOf('arbaconnect-pwa-') === 0 && k !== 'arbaconnect-pwa-v33') {
               window.caches.delete(k);
             }
           });
@@ -36,6 +36,9 @@
       }
       if (window.ArbaAuth && typeof window.ArbaAuth.init === 'function') {
         window.ArbaAuth.init();
+      }
+      if (window.ArbaCopilot && typeof window.ArbaCopilot.init === 'function') {
+        window.ArbaCopilot.init();
       }
     },
 
@@ -88,6 +91,9 @@
         self.updateHeaderControls(state);
         self.updateSidebarBadges(state);
         self.renderCurrentView();
+        if (window.ArbaCopilot && typeof window.ArbaCopilot.syncVisibility === 'function') {
+          window.ArbaCopilot.syncVisibility(state);
+        }
       });
     },
 
@@ -100,6 +106,9 @@
       this.updateHeaderControls(state);
       this.updateSidebarBadges(state);
       this.renderCurrentView();
+      if (window.ArbaCopilot && typeof window.ArbaCopilot.syncVisibility === 'function') {
+        window.ArbaCopilot.syncVisibility(state);
+      }
     },
 
     renderCurrentView: function () {

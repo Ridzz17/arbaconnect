@@ -278,6 +278,284 @@ async function sendWhatsAppMessage(phone62, text) {
     return { ok: false, error: err.message };
   }
 }
+
+// -----------------------------------------------------------------------------
+// ArbaCopilot AI Engine (Hybrid Gemini API + Local ERP Fallback, RBAC-Aware)
+// -----------------------------------------------------------------------------
+function buildAiErpContext(state, user, opts) {
+  opts = opts || {};
+  const role = (user && user.role) || 'field-sales';
+  const repName = (user && (user.salesRepName || user.name)) || '';
+  const allProducts = Array.isArray(state && state.products) ? state.products : [];
+  const allOutlets = Array.isArray(state && state.outlets) ? state.outlets : [];
+  const allOrders = Array.isArray(state && state.orders) ? state.orders : [];
+  const allReturns = Array.isArray(state && state.returns) ? state.returns : [];
+  const allCollections = Array.isArray(state && state.collections) ? state.collections : [];
+
+  const products = allProducts.map((p) => ({
+    sku: p.sku,
+    name: p.name,
+    stock: Number(p.stock) || 0,
+    rop: Number(p.rop) || 0,
+    activeBatch: p.activeBatch || '-',
+    fefoDate: p.fefoDate || '-',
+    fefoStatus: p.fefoStatus || '-',
+    quarantined: Boolean(p.quarantined),
+    unitPrice: Number(p.unitPrice) || 0
+  }));
+
+  const lowStockSkus = products.filter((p) => p.stock <= p.rop);
+  const nearExpirySkus = allProducts
+    .filter((p) => isProductNearExpiry(p) || isProductExpired(p))
+    .map((p) => ({
+      sku: p.sku,
+      name: p.name,
+      stock: Number(p.stock) || 0,
+      activeBatch: p.activeBatch || '-',
+      fefoDate: p.fefoDate || '-',
+      fefoStatus: p.fefoStatus || '-',
+      quarantined: Boolean(p.quarantined)
+    }));
+
+  const scopedOutletsRaw = role === 'field-sales' && repName
+    ? allOutlets.filter((o) => String(o.salesRep || '').toLowerCase() === String(repName).toLowerCase())
+    : allOutlets;
+
+  const outlets = scopedOutletsRaw.map((o) => ({
+    id: o.id,
+    name: o.name,
+    city: o.cityName || o.city,
+    salesRep: o.salesRep,
+    terms: o.terms,
+    creditLimit: Number(o.creditLimit) || 0,
+    creditUsed: Number(o.creditUsed) || 0,
+    creditRemaining: Number(o.creditRemaining) || 0,
+    creditStatus: o.creditStatus || 'Lancar',
+    lastOrderDate: o.lastOrderDate || '-',
+    orderFrequency: o.orderFrequency || '-'
+  }));
+
+  const scopedOrders = role === 'field-sales' && repName
+    ? allOrders.filter((o) => String(o.salesRep || '').toLowerCase() === String(repName).toLowerCase())
+    : allOrders;
+
+  const pendingOrdersList = scopedOrders.filter((o) => o.status === 'PENDING');
+  const ordersSummary = {
+    totalOrders: scopedOrders.length,
+    pendingCount: pendingOrdersList.length,
+    pendingExpiryOverrideCount: scopedOrders.filter((o) => o.syncStatus === 'PENDING_EXPIRY_OVERRIDE').length,
+    pendingWarehouseCount: scopedOrders.filter((o) => o.syncStatus === 'PENDING_WAREHOUSE').length,
+    geofenceAlertsCount: scopedOrders.filter((o) => o.geofenceValid === false).length,
+    topPending: pendingOrdersList.slice(0, 5).map((o) => ({
+      id: o.id,
+      outletName: o.outletName,
+      totalAmount: Number(o.totalAmount) || 0,
+      syncStatus: o.syncStatus,
+      geofenceValid: o.geofenceValid !== false
+    }))
+  };
+
+  const scopedReturns = role === 'field-sales' && repName
+    ? allReturns.filter((r) => String(r.salesRep || '').toLowerCase() === String(repName).toLowerCase())
+    : allReturns;
+
+  const returnsSummary = {
+    total: scopedReturns.length,
+    pendingQcCount: scopedReturns.filter((r) => r.status === 'PENDING_QC').length,
+    quarantinedCount: scopedReturns.filter((r) => r.status === 'QUARANTINED_CREDIT_NOTE').length,
+    destroyedBapCount: scopedReturns.filter((r) => r.status === 'DESTROYED_BAP').length,
+    recentReturns: scopedReturns.slice(0, 5).map((r) => ({
+      id: r.id,
+      outletName: r.outletName,
+      productName: r.productName,
+      qty: Number(r.qty) || 0,
+      reason: r.reason,
+      status: r.status,
+      creditNoteNo: r.creditNoteNo || null,
+      bapNo: r.bapNo || null
+    }))
+  };
+
+  return {
+    user: {
+      name: (user && user.name) || 'Pengguna',
+      role,
+      title: (user && user.title) || role
+    },
+    activeView: opts.activePath || '',
+    selectedOutletId: opts.selectedOutletId || '',
+    products,
+    lowStockSkus,
+    nearExpirySkus,
+    outlets,
+    ordersSummary,
+    returnsSummary,
+    collectionsCount: allCollections.length
+  };
+}
+
+async function callGeminiChatApi({ apiKey, model, message, history, erpContext, user }) {
+  const safeModel = String(model || 'gemini-2.5-flash').replace(/[^a-zA-Z0-9._-]/g, '');
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(safeModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const systemText = [
+    "Anda adalah ArbaCopilot, asisten AI resmi sistem logistik herbal & CRM B2B ArbaConnect ERP untuk CV Arba'in Solo Raya.",
+    `Pengguna saat ini: ${user.name} (peran: ${user.role}, jabatan: ${user.title}).`,
+    'Aturan ketat:',
+    '1. Jawab pertanyaan operasional ERP HANYA berdasarkan data JSON erpContext berikut. Jangan pernah mengarang angka stok, nomor batch, atau nilai piutang.',
+    '2. Anda juga dapat menjawab pertanyaan umum (CDOB BPOM, strategi distribusi herbal, draf pesan WhatsApp, atau diskusi bisnis umum) secara ringkas, ramah, dan terstruktur dalam Bahasa Indonesia.',
+    '3. Gunakan format Markdown ringkas (poin bullet dan cetak tebal) agar mudah dibaca di drawer widget.',
+    '',
+    'DATA LIVE ERP (JSON):',
+    JSON.stringify(erpContext)
+  ].join('\n');
+
+  const contents = [];
+  (Array.isArray(history) ? history : []).forEach((h) => {
+    if (!h || !h.content) return;
+    contents.push({
+      role: h.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: String(h.content).slice(0, 1500) }]
+    });
+  });
+  contents.push({
+    role: 'user',
+    parts: [{ text: String(message) }]
+  });
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemText }] },
+      contents,
+      generationConfig: {
+        temperature: 0.35,
+        maxOutputTokens: 900
+      }
+    })
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`HTTP ${res.status}: ${errText.slice(0, 200)}`);
+  }
+
+  const data = await res.json();
+  const candidate = data && Array.isArray(data.candidates) ? data.candidates[0] : null;
+  const parts = candidate && candidate.content && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
+  const text = parts.map((pt) => pt.text || '').join('').trim();
+  if (!text) {
+    throw new Error('Respons Gemini kosong');
+  }
+  return {
+    text,
+    usage: data.usageMetadata || null
+  };
+}
+
+function generateLocalServerAiReply(message, state, user, erpContext) {
+  const ctx = erpContext || buildAiErpContext(state, user);
+  const q = String(message || '').toLowerCase();
+  const rp = (n) => 'Rp ' + (Number(n) || 0).toLocaleString('id-ID');
+
+  if (/draft|pesan\s*wa|whatsapp|tagihan|ingatkan/i.test(q)) {
+    const overdueList = ctx.outlets.filter((o) => o.creditStatus === 'Overdue' || o.creditUsed > 0);
+    const target = overdueList[0] || ctx.outlets[0];
+    if (target) {
+      return [
+        `**Draf Pesan WhatsApp untuk ${target.name}** (${target.city}):`,
+        '',
+        `"Assalamu'alaikum Bapak/Ibu PIC ${target.name}, kami dari CV Arba'in Solo Raya menginformasikan status saldo piutang berjalan sebesar **${rp(target.creditUsed)}** (${target.terms}). Mohon konfirmasi jadwal pelunasan agar pengiriman restock produk herbal periode berikutnya tetap lancar. Terima kasih."`,
+        '',
+        target.creditStatus === 'Overdue' ? 'Status saat ini: **Overdue** — setelah pembayaran dicatat lewat fitur **Tagih Piutang**, blokir kredit otomatis terbuka.' : 'Tip: Anda juga bisa klik tombol **WA** di menu CRM atau Radar Apotek Dingin untuk mengirim langsung.'
+      ].join('\n');
+    }
+  }
+
+  if (/rop|stok|gudang|menipis|produksi/i.test(q) && !/piutang|overdue|kredit|retur/i.test(q)) {
+    const low = ctx.lowStockSkus;
+    const near = ctx.nearExpirySkus;
+    const lines = [`**Ringkasan Stok Gudang & FEFO (${ctx.products.length} SKU):**`];
+    if (low.length) {
+      lines.push(`- **Di Bawah ROP (${low.length} SKU):**`);
+      low.forEach((p) => lines.push(`  - \`${p.sku}\` **${p.name}**: sisa **${p.stock} unit** (ROP: ${p.rop})`));
+    } else {
+      lines.push('- Semua SKU berada di atas ambang ROP.');
+    }
+    if (near.length) {
+      lines.push(`- **Batch Near-ED / Karantina (${near.length} SKU):**`);
+      near.forEach((p) => lines.push(`  - **${p.name}** (${p.activeBatch}): ${p.fefoStatus} • ED \`${p.fefoDate}\``));
+    }
+    return lines.join('\n');
+  }
+
+  if (/ed\b|expired|kedaluwarsa|fefo|karantina|retur|bap|credit note/i.test(q)) {
+    const lines = ['**Status Kepatuhan FEFO, Retur & Karantina CDOB:**'];
+    if (ctx.nearExpirySkus.length) {
+      lines.push(`- **Produk Near-ED / Karantina (${ctx.nearExpirySkus.length}):**`);
+      ctx.nearExpirySkus.forEach((p) => lines.push(`  - **${p.name}** (\`${p.activeBatch}\`) — ${p.fefoStatus}, stok ${p.stock} unit`));
+    }
+    lines.push(`- **Siklus Retur CDOB:** ${ctx.returnsSummary.pendingQcCount} menunggu QC Gudang, ${ctx.returnsSummary.quarantinedCount} dikarantina siap BAP, ${ctx.returnsSummary.destroyedBapCount} sudah dimusnahkan (BAP).`);
+    if (ctx.returnsSummary.recentReturns.length) {
+      const r0 = ctx.returnsSummary.recentReturns[0];
+      lines.push(`- Retur terbaru: \`${r0.id}\` dari **${r0.outletName}** (${r0.qty} unit ${r0.productName} — *${r0.status}*).`);
+    }
+    return lines.join('\n');
+  }
+
+  if (/piutang|overdue|kredit|aging|tagih|pelunasan/i.test(q)) {
+    const withDebt = ctx.outlets.filter((o) => o.creditUsed > 0).sort((a, b) => b.creditUsed - a.creditUsed);
+    const totalDebt = withDebt.reduce((s, o) => s + o.creditUsed, 0);
+    const overdue = withDebt.filter((o) => o.creditStatus === 'Overdue');
+    const lines = [
+      `**Ringkasan Piutang & Kredit (${ctx.outlets.length} Outlet Terpantau):**`,
+      `- Total piutang berjalan: **${rp(totalDebt)}** across ${withDebt.length} outlet.`,
+      `- Outlet **Overdue**: **${overdue.length}** (${overdue.map((o) => `${o.name}: ${rp(o.creditUsed)}`).join('; ') || 'Tidak ada'}).`
+    ];
+    withDebt.slice(0, 4).forEach((o) => {
+      lines.push(`  - **${o.name}** (${o.creditStatus}): terpakai ${rp(o.creditUsed)} / limit ${rp(o.creditLimit)}`);
+    });
+    return lines.join('\n');
+  }
+
+  if (/dingin|churn|dormant|jarang|order|saran|rekomendasi|rute/i.test(q)) {
+    const selected = ctx.outlets.find((o) => o.id === ctx.selectedOutletId) || ctx.outlets[0];
+    const topProds = ctx.products.filter((p) => !p.quarantined && p.stock > 0).slice(0, 3);
+    const lines = [
+      `**Rekomendasi Aktivasi & Order Lapangan (${ctx.outlets.length} Outlet):**`,
+      `- Outlet fokus: **${selected ? selected.name : '-'}** (order terakhir: *${selected ? selected.lastOrderDate : '-'}*, frekuensi: *${selected ? selected.orderFrequency : '-'}*).`,
+      `- Produk siap dorong (stok aman): ${topProds.map((p) => `**${p.name}** (${p.stock} unit)`).join(', ')}.`,
+      `- Order pending saat ini: **${ctx.ordersSummary.pendingCount}** faktur (${ctx.ordersSummary.pendingExpiryOverrideCount} ditahan Near-ED, ${ctx.ordersSummary.geofenceAlertsCount} alert geofence >200m).`
+    ];
+    return lines.join('\n');
+  }
+
+  if (/briefing|mendesak|hari ini|ringkasan|status|halo|hai|siapa/i.test(q)) {
+    const overdueCount = ctx.outlets.filter((o) => o.creditStatus === 'Overdue').length;
+    return [
+      `**Morning Briefing ArbaConnect — Halo ${ctx.user.name} (${ctx.user.title})**`,
+      `- **Stok Kritis (<= ROP):** ${ctx.lowStockSkus.length} SKU (${ctx.lowStockSkus.map((p) => p.name).slice(0, 3).join(', ') || 'Aman'})`,
+      `- **Alarm Near-ED / Karantina:** ${ctx.nearExpirySkus.length} SKU perlu pengawasan FEFO`,
+      `- **Antrean Verifikasi Order:** ${ctx.ordersSummary.pendingCount} faktur pending (${ctx.ordersSummary.pendingExpiryOverrideCount} tahan Near-ED, ${ctx.ordersSummary.geofenceAlertsCount} alert GPS >200m)`,
+      `- **Retur CDOB:** ${ctx.returnsSummary.pendingQcCount} menunggu QC, ${ctx.returnsSummary.quarantinedCount} siap BAP pemusnahan`,
+      `- **Piutang Overdue:** ${overdueCount} outlet perlu penagihan`,
+      '',
+      'Anda bisa langsung klik *Quick Prompts* di atas atau ketik pertanyaan apa saja!'
+    ].join('\n');
+  }
+
+  return [
+    `Halo **${ctx.user.name}**, saya **ArbaCopilot** (Mode Lokal ERP — 0 biaya API).`,
+    `Saat ini terpantau **${ctx.products.length} SKU**, **${ctx.outlets.length} outlet**, **${ctx.ordersSummary.pendingCount} order pending**, dan **${ctx.returnsSummary.pendingQcCount} retur QC pending**.`,
+    '',
+    'Saya siap membantu untuk:',
+    '- Ringkasan mendesak hari ini & status stok ROP/Near-ED',
+    '- Daftar piutang overdue & draf pesan WhatsApp penagihan',
+    '- Status retur konsinyasi, Credit Note & BAP CDOB',
+    '- Untuk tanya jawab generatif bebas tanpa batas topik, aktifkan `GEMINI_API_KEY` pada file `.env` server.'
+  ].join('\n');
+}
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const ROLE_IDLE_TIMEOUT_MS = {
   'super-admin': 20 * 60 * 1000,
@@ -3177,6 +3455,7 @@ const server = http.createServer(async (req, res) => {
       cloudKvEnvSource: CLOUD_KV_ENV_SOURCE,
       detectedStorageEnvKeys: Object.keys(process.env || {}).filter((k) => /KV|UPSTASH|REDIS/i.test(k)),
       databaseFile: 'database/arbaconnect.sqlite',
+      aiConfigured: Boolean(String(process.env.GEMINI_API_KEY || '').trim()),
       connectedClients: sseClients.size,
       relationalTables: counts,
       timestamp: new Date().toISOString()
@@ -3855,6 +4134,73 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // 6B) ArbaCopilot AI Chat Endpoint (`POST /api/ai/chat` - Hybrid Gemini API + Local ERP Fallback, RBAC-Aware)
+  if (pathname === '/api/ai/chat' && req.method === 'POST') {
+    const auth = authenticateRequest(req, parsedUrl);
+    if (!auth.ok) {
+      return sendJson(res, auth.status, { status: 'error', message: auth.message }, req);
+    }
+    try {
+      const body = await readJsonBody(req);
+      const userMessage = String((body && body.message) || '').trim().slice(0, 1500);
+      if (!userMessage) {
+        return sendJson(res, 400, { status: 'error', message: 'Pesan tidak boleh kosong.' }, req);
+      }
+      const rawHistory = Array.isArray(body && body.history) ? body.history.slice(-8) : [];
+      const activePath = String((body && body.activePath) || '').slice(0, 80);
+      const selectedOutletId = String((body && body.selectedOutletId) || '').slice(0, 40);
+
+      await ensureCloudKvHydrated();
+      const state = getCentralState();
+      const erpContext = buildAiErpContext(state, auth.user, { activePath, selectedOutletId });
+
+      const geminiKey = String(process.env.GEMINI_API_KEY || '').trim();
+      const geminiModel = String(process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+
+      if (geminiKey && typeof fetch === 'function') {
+        try {
+          const geminiReply = await callGeminiChatApi({
+            apiKey: geminiKey,
+            model: geminiModel,
+            message: userMessage,
+            history: rawHistory,
+            erpContext,
+            user: auth.user
+          });
+          if (geminiReply && geminiReply.text) {
+            return sendJson(res, 200, {
+              status: 'ok',
+              mode: 'gemini-ai',
+              model: geminiModel,
+              reply: geminiReply.text,
+              usage: geminiReply.usage || null
+            }, req);
+          }
+        } catch (aiErr) {
+          console.warn('[ArbaCopilot] Gemini API fallback ke Local Engine:', aiErr.message);
+          const fallbackText = generateLocalServerAiReply(userMessage, state, auth.user, erpContext);
+          return sendJson(res, 200, {
+            status: 'ok',
+            mode: 'local-fallback',
+            model: 'arba-local-erp',
+            reply: fallbackText,
+            note: 'Beralih otomatis ke ArbaCopilot Lokal (koneksi/kuota Gemini sedang tidak tersedia).'
+          }, req);
+        }
+      }
+
+      const localText = generateLocalServerAiReply(userMessage, state, auth.user, erpContext);
+      return sendJson(res, 200, {
+        status: 'ok',
+        mode: 'local-engine',
+        model: 'arba-local-erp',
+        reply: localText
+      }, req);
+    } catch (err) {
+      return sendJson(res, 400, { status: 'error', message: 'Gagal memproses pesan ArbaCopilot: ' + err.message }, req);
+    }
+  }
+
   // Pastikan seluruh request HEAD pada endpoint selain GET/HEAD API di atas tidak mengeluarkan body (RFC 9110)
   if (pathname.startsWith('/api/')) {
     return sendJson(res, req.method === 'HEAD' ? 405 : 404, {
@@ -3976,6 +4322,8 @@ module.exports = {
   verifySessionToken,
   sanitizeStateForClient,
   sendWhatsAppMessage,
+  buildAiErpContext,
+  generateLocalServerAiReply,
   generateTotpSecret,
   generateTotpCode,
   verifyTotpCode

@@ -8,7 +8,7 @@
  * 3. API Pusat (/api/*): Network-Only (dikelola oleh OfflineSync Queue + IndexedDB di sisi aplikasi).
  */
 
-const CACHE_VERSION = 'arbaconnect-pwa-v32';
+const CACHE_VERSION = 'arbaconnect-pwa-v33';
 const FONT_CACHE = 'arbaconnect-fonts-v1';
 const MAP_CACHE = 'arbaconnect-map-tiles-v1';
 
@@ -38,6 +38,7 @@ const APP_SHELL_ASSETS = [
   './js/views/orderApproval.js',
   './js/views/fieldSalesPwa.js',
   './js/views/userProfileAndAdmin.js',
+  './js/copilot.js',
   './js/app.js'
 ];
 
