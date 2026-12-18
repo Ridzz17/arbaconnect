@@ -507,6 +507,94 @@ async function callGeminiChatApi({ apiKey, model, message, history, erpContext, 
   };
 }
 
+let cachedDiscoveredGeminiModels = { fetchedAt: 0, models: [] };
+
+async function discoverAvailableGeminiFlashModels(apiKey) {
+  const now = Date.now();
+  if (cachedDiscoveredGeminiModels.models.length > 0 && (now - cachedDiscoveredGeminiModels.fetchedAt) < 10 * 60 * 1000) {
+    return cachedDiscoveredGeminiModels.models;
+  }
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    const list = (Array.isArray(data && data.models) ? data.models : [])
+      .filter((m) => {
+        const methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+        if (!methods.includes('generateContent')) return false;
+        const shortName = String(m.name || '').replace(/^models\//, '');
+        if (!/^gemini-.*flash/i.test(shortName)) return false;
+        if (/embedding|tts|image|audio|robotics|computer-use|live/i.test(shortName)) return false;
+        return true;
+      })
+      .map((m) => String(m.name || '').replace(/^models\//, ''));
+
+    // Prioritaskan varian stabil & flash-lite agar paling tahan terhadap HTTP 503
+    list.sort((a, b) => {
+      const score = (name) => {
+        let s = 0;
+        if (/lite/i.test(name)) s += 4;
+        if (!/preview|exp/i.test(name)) s += 3;
+        if (/latest/i.test(name)) s += 1;
+        return s;
+      };
+      return score(b) - score(a);
+    });
+
+    cachedDiscoveredGeminiModels = { fetchedAt: now, models: list };
+    return list;
+  } catch (e) {
+    return [];
+  }
+}
+
+async function callGeminiWithFallback({ apiKey, primaryModel, message, history, erpContext, user }) {
+  const candidates = [];
+  const pushUnique = (m) => {
+    const clean = String(m || '').trim().replace(/^models\//, '');
+    if (clean && !candidates.includes(clean)) candidates.push(clean);
+  };
+
+  pushUnique(primaryModel || 'gemini-2.5-flash');
+  String(process.env.GEMINI_FALLBACK_MODELS || '')
+    .split(',')
+    .forEach(pushUnique);
+
+  let lastErr = null;
+  let discoveredInjected = false;
+  const maxAttempts = 4;
+
+  for (let i = 0; i < candidates.length && i < maxAttempts; i++) {
+    const modelName = candidates[i];
+    try {
+      const res = await callGeminiChatApi({
+        apiKey,
+        model: modelName,
+        message,
+        history,
+        erpContext,
+        user
+      });
+      if (res && res.text) {
+        return { text: res.text, usage: res.usage, modelUsed: modelName };
+      }
+    } catch (err) {
+      lastErr = err;
+      const msg = String((err && err.message) || '');
+      const retryable = /HTTP (503|404|429)|Respons Gemini kosong|UNAVAILABLE|OVERLOADED|NOT_FOUND/i.test(msg);
+      if (!retryable) throw err;
+
+      if (!discoveredInjected) {
+        discoveredInjected = true;
+        const discovered = await discoverAvailableGeminiFlashModels(apiKey);
+        discovered.forEach(pushUnique);
+      }
+    }
+  }
+
+  throw lastErr || new Error('Semua kandidat model Gemini gagal merespons');
+}
+
 function generateLocalServerAiReply(message, state, user, erpContext) {
   const ctx = erpContext || buildAiErpContext(state, user);
   const q = String(message || '').toLowerCase();
@@ -4273,9 +4361,9 @@ const server = http.createServer(async (req, res) => {
 
       if (geminiKey && typeof fetch === 'function') {
         try {
-          const geminiReply = await callGeminiChatApi({
+          const geminiReply = await callGeminiWithFallback({
             apiKey: geminiKey,
-            model: geminiModel,
+            primaryModel: geminiModel,
             message: userMessage,
             history: rawHistory,
             erpContext,
@@ -4286,7 +4374,7 @@ const server = http.createServer(async (req, res) => {
             return sendJson(res, 200, {
               status: 'ok',
               mode: 'gemini-ai',
-              model: geminiModel,
+              model: geminiReply.modelUsed,
               reply: geminiReply.text,
               usage: geminiReply.usage || null
             }, req);
@@ -4294,7 +4382,9 @@ const server = http.createServer(async (req, res) => {
         } catch (aiErr) {
           const errMsg = String((aiErr && aiErr.message) || '');
           let fallbackReason = 'Koneksi ke Gemini API terganggu';
-          if (/429|RESOURCE_EXHAUSTED/i.test(errMsg)) {
+          if (/503|UNAVAILABLE|OVERLOADED/i.test(errMsg)) {
+            fallbackReason = 'Server Gemini sedang padat/overloaded (HTTP 503)';
+          } else if (/429|RESOURCE_EXHAUSTED/i.test(errMsg)) {
             fallbackReason = 'Limit/Kuota Gemini tercapai (HTTP 429)';
           } else if (/403|API_KEY_INVALID|PERMISSION_DENIED/i.test(errMsg)) {
             fallbackReason = 'API Key Gemini tidak valid / belum aktif';
