@@ -314,7 +314,7 @@
           }).join('')}
           ${isSending ? `
             <div class="arba-copilot-msg arba-copilot-msg-ai">
-              <div class="arba-copilot-bubble arba-copilot-typing">Menyusun analisis dari data ERP...</div>
+              <div class="arba-copilot-bubble arba-copilot-typing">Sedang mengetik...</div>
             </div>
           ` : ''}
         </div>
