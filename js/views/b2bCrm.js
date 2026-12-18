@@ -1003,7 +1003,7 @@
           window.__arbaCrmDrawerMap = dMap;
           window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
-            attribution: '&copy; OpenStreetMap'
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> • Powered by <a href="https://www.geoapify.com/" target="_blank">Geoapify</a>'
           }).addTo(dMap);
 
           var hqPin = window.L.divIcon({
@@ -1377,7 +1377,7 @@
           });
           window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
-            attribution: '&copy; OpenStreetMap'
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> • Powered by <a href="https://www.geoapify.com/" target="_blank">Geoapify</a>'
           }).addTo(pickerMap);
           pickerMarker = window.L.marker([-7.5682, 110.8091], { draggable: true }).addTo(pickerMap);
           pickerMarker.on('dragend', function (ev) {

@@ -732,7 +732,7 @@
         window.__arbaPwaCheckinMap = pMap;
         window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
           maxZoom: 19,
-          attribution: '&copy; OSM'
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> • Powered by <a href="https://www.geoapify.com/" target="_blank">Geoapify</a>'
         }).addTo(pMap);
 
         // Radius Geofence 50m di sekitar titik Apotek
