@@ -992,3 +992,59 @@ body:has(.pwa-install-banner:not(.hidden)) .arba-copilot-fab {
   transition: outline 0.25s ease, box-shadow 0.25s ease;
 }
 
+/* Reusable Tap-to-Open Info Button & Floating Popover */
+.arba-info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--color-on-surface-variant);
+  cursor: pointer;
+  flex-shrink: 0;
+  vertical-align: middle;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.arba-info-btn .material-symbols-outlined {
+  font-size: 15px;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.arba-info-btn:hover,
+.arba-info-btn:focus-visible,
+.arba-info-btn[aria-expanded="true"] {
+  background-color: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  color: var(--color-primary);
+  outline: none;
+}
+
+.arba-info-popover {
+  position: fixed;
+  z-index: 12000;
+  max-width: min(280px, calc(100vw - 20px));
+  padding: 0.55rem 0.7rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
+  font-size: 0.72rem;
+  line-height: 1.45;
+  font-weight: 500;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+  pointer-events: auto;
+}
+
+.arba-info-popover.hidden {
+  display: none !important;
+}
+
+html.dark .arba-info-popover {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+

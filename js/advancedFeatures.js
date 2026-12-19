@@ -1685,7 +1685,10 @@
           </div>
 
           <div class="modal-footer flex items-center justify-between">
-            <span class="text-[11px] text-on-surface-variant">Sesuai Pedoman CDOB BPOM Bab VIII (Penarikan Kembali Obat / Recall)</span>
+            <span class="text-[11px] text-on-surface-variant flex items-center gap-1">
+              <span>Pedoman CDOB BPOM Bab VIII</span>
+              ${window.ArbaApp.infoBtn('Laporan penarikan batch ini mengikuti Pedoman CDOB BPOM Bab VIII (Penarikan Kembali Obat / Recall).', 'Informasi pedoman CDOB')}
+            </span>
             <div class="flex items-center gap-2">
               <button id="recall-print-btn" type="button" class="btn btn-outline flex items-center gap-1.5">
                 <span class="material-symbols-outlined text-[16px]">print</span>

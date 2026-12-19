@@ -805,7 +805,7 @@
                       Bukti Foto Etalase Rak
                     </div>
                     <div class="text-[10px] text-slate-500">
-                      ${state.shelfPhotoDataUrl ? '✓ Foto etalase siap disinkronkan' : 'Opsional — disimpan lokal saat offline'}
+                      ${state.shelfPhotoDataUrl ? '✓ Foto etalase siap disinkronkan' : 'Opsional'}
                     </div>
                   </div>
                   <div class="flex items-center gap-1.5">
@@ -1814,7 +1814,7 @@
             <div class="flex items-center justify-between gap-2 pt-1 border-t border-border-subtle/40">
               <div>
                 <div class="font-semibold text-on-surface">Foto Bukti Barang Retur</div>
-                <div id="ret-photo-status" class="text-[10px] text-on-surface-variant">Opsional (tersimpan lokal jika offline)</div>
+                <div id="ret-photo-status" class="text-[10px] text-on-surface-variant">Opsional</div>
               </div>
               <div class="flex items-center gap-1.5">
                 <label for="ret-photo-file" class="px-2.5 py-1 rounded bg-surface-container text-on-surface text-[10px] font-semibold cursor-pointer">Upload</label>
@@ -1986,8 +1986,11 @@
 
             <div class="flex items-center justify-between gap-2 pt-1 border-t border-border-subtle/40">
               <div>
-                <div class="font-semibold text-on-surface">Bukti Transfer / Kuitansi</div>
-                <div id="col-photo-status" class="text-[10px] text-on-surface-variant">Opsional — langsung kurangi piutang &amp; buka blokir kredit</div>
+                <div class="font-semibold text-on-surface flex items-center gap-1">
+                  <span>Bukti Transfer / Kuitansi</span>
+                  ${window.ArbaApp.infoBtn('Opsional sebagai lampiran bukti. Pencatatan pembayaran ini otomatis mengurangi piutang dan membuka blokir kredit.', 'Informasi bukti bayar')}
+                </div>
+                <div id="col-photo-status" class="text-[10px] text-on-surface-variant">Opsional</div>
               </div>
               <div class="flex items-center gap-1.5">
                 <label for="col-proof-file" class="px-2.5 py-1 rounded bg-surface-container text-on-surface text-[10px] font-semibold cursor-pointer">Upload</label>

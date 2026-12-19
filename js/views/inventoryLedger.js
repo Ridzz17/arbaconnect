@@ -1218,7 +1218,10 @@
           <div class="flex items-center gap-2.5">
             <span class="material-symbols-outlined text-primary text-[22px]">fact_check</span>
             <div>
-              <h3 class="font-bold text-sm text-on-surface">Formulir Rekonsiliasi Pengembalian Manifest Sales</h3>
+              <div class="flex items-center gap-1">
+                <h3 class="font-bold text-sm text-on-surface">Formulir Rekonsiliasi Pengembalian Manifest Sales</h3>
+                ${window.ArbaApp.infoBtn('Masukkan kuantitas fisik produk yang dikembalikan ke gudang. Jika berbeda dari saldo seharusnya (Kuota Awal dikurangi Penyerahan Outlet), sistem otomatis mencatat status Selisih Audit.', 'Informasi rekonsiliasi manifest')}
+              </div>
               <p class="text-[11px] text-on-surface-variant">${window.ArbaUtils.escapeHtml(loadRec.salesRep)} (${window.ArbaUtils.escapeHtml(loadRec.division)}) • ${window.ArbaUtils.escapeHtml(loadRec.id)}</p>
             </div>
           </div>
@@ -1229,9 +1232,6 @@
 
         <form id="form-reconcile-loading">
           <div class="modal-body text-xs space-y-3">
-            <div class="p-2.5 rounded-lg bg-surface-container-low border border-border-subtle/50 text-on-surface-variant">
-              Masukkan kuantitas fisik produk yang dikembalikan ke gudang. Apabila terdapat perbedaan terhadap saldo seharusnya (<b>Kuota Awal dikurangi Penyerahan Outlet</b>), sistem secara otomatis mencatat status <b>Selisih Audit</b>.
-            </div>
 
             <div class="overflow-x-auto rounded-lg border border-border-subtle/50">
               <table class="w-full text-left border-collapse text-xs">
@@ -1328,10 +1328,7 @@
         <div class="modal-header">
           <div class="flex items-center gap-2.5">
             <span class="material-symbols-outlined text-primary text-[20px]">local_shipping</span>
-            <div>
-              <h3 class="font-bold text-sm text-on-surface">Pencatatan Pengeluaran Manifest Sales dari Gudang</h3>
-              <p class="text-[11px] text-on-surface-variant">Pencatatan inventaris gudang yang dibawa personel sales untuk distribusi lapangan</p>
-            </div>
+            <h3 class="font-bold text-sm text-on-surface">Pencatatan Pengeluaran Manifest Sales dari Gudang</h3>
           </div>
           <button class="icon-btn" onclick="window.ArbaApp.closeModal()">
             <span class="material-symbols-outlined text-[18px]">close</span>
@@ -1404,9 +1401,9 @@
             <div class="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
               <span class="material-symbols-outlined text-[20px]">upload_file</span>
             </div>
-            <div>
+            <div class="flex items-center gap-1">
               <h3 class="font-bold text-sm text-on-surface">Migrasi Master SKU &amp; Saldo Stok Awal (.CSV)</h3>
-              <p class="text-[11px] text-on-surface-variant">Setiap SKU yang diimpor otomatis tercatat ke Buku Besar Stok (SALDO-AWAL / MIGRASI-CSV)</p>
+              ${window.ArbaApp.infoBtn('Setiap SKU yang diimpor otomatis tercatat ke Buku Besar Stok (SALDO-AWAL / MIGRASI-CSV).', 'Informasi impor SKU')}
             </div>
           </div>
           <button class="icon-btn" onclick="window.ArbaApp.closeModal()">

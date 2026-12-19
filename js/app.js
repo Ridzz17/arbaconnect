@@ -13,7 +13,7 @@
       if (typeof window !== 'undefined' && 'caches' in window) {
         window.caches.keys().then(function (keys) {
           keys.forEach(function (k) {
-            if (k.indexOf('arbaconnect-pwa-') === 0 && k !== 'arbaconnect-pwa-v43') {
+            if (k.indexOf('arbaconnect-pwa-') === 0 && k !== 'arbaconnect-pwa-v44') {
               window.caches.delete(k);
             }
           });
@@ -28,6 +28,7 @@
       this.bindHeader();
       this.bindSidebar();
       this.bindGlobalKeyboard();
+      this.bindInfoPopovers();
       this.bindSyncProgressBanner();
       this.subscribeStore();
       this.render();
@@ -942,10 +943,111 @@
     },
 
     closeModal: function () {
+      this.hideInfoPopover();
       var container = document.getElementById('modal-container');
       if (container) {
         container.innerHTML = '';
       }
+    },
+
+    // Reusable tap-to-open info button HTML helper
+    infoBtn: function (text, ariaLabel) {
+      var esc = (window.ArbaUtils && window.ArbaUtils.escapeHtml) || function (s) { return String(s || ''); };
+      var label = ariaLabel || 'Lihat informasi';
+      return '<button type="button" class="arba-info-btn" data-info="' + esc(text) + '" aria-label="' + esc(label) + '" aria-expanded="false"><span class="material-symbols-outlined" aria-hidden="true">info</span></button>';
+    },
+
+    hideInfoPopover: function () {
+      if (this._activeInfoBtn) {
+        this._activeInfoBtn.setAttribute('aria-expanded', 'false');
+        this._activeInfoBtn = null;
+      }
+      var pop = document.getElementById('arba-info-popover');
+      if (pop) {
+        pop.classList.add('hidden');
+        pop.textContent = '';
+      }
+    },
+
+    showInfoPopover: function (btn) {
+      if (!btn) return;
+      var text = btn.getAttribute('data-info');
+      if (!text) return;
+
+      if (this._activeInfoBtn === btn) {
+        this.hideInfoPopover();
+        return;
+      }
+
+      this.hideInfoPopover();
+
+      var pop = document.getElementById('arba-info-popover');
+      if (!pop) {
+        pop = document.createElement('div');
+        pop.id = 'arba-info-popover';
+        pop.className = 'arba-info-popover hidden';
+        pop.setAttribute('role', 'tooltip');
+        document.body.appendChild(pop);
+      }
+
+      pop.textContent = text;
+      pop.classList.remove('hidden');
+      this._activeInfoBtn = btn;
+      btn.setAttribute('aria-expanded', 'true');
+
+      var rect = btn.getBoundingClientRect();
+      var popRect = pop.getBoundingClientRect();
+      var pad = 10;
+      var gap = 6;
+
+      var top = rect.bottom + gap;
+      if (top + popRect.height > window.innerHeight - pad) {
+        top = rect.top - popRect.height - gap;
+      }
+      if (top < pad) top = pad;
+
+      var left = rect.left + (rect.width / 2) - (popRect.width / 2);
+      if (left + popRect.width > window.innerWidth - pad) {
+        left = window.innerWidth - popRect.width - pad;
+      }
+      if (left < pad) left = pad;
+
+      pop.style.top = Math.round(top) + 'px';
+      pop.style.left = Math.round(left) + 'px';
+    },
+
+    bindInfoPopovers: function () {
+      if (this._infoPopoversBound) return;
+      this._infoPopoversBound = true;
+      var self = this;
+
+      document.addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('.arba-info-btn') : null;
+        if (btn) {
+          e.preventDefault();
+          e.stopPropagation();
+          self.showInfoPopover(btn);
+          return;
+        }
+        var inPop = e.target && e.target.closest ? e.target.closest('#arba-info-popover') : null;
+        if (!inPop && self._activeInfoBtn) {
+          self.hideInfoPopover();
+        }
+      });
+
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && self._activeInfoBtn) {
+          self.hideInfoPopover();
+        }
+      });
+
+      window.addEventListener('resize', function () {
+        if (self._activeInfoBtn) self.hideInfoPopover();
+      });
+
+      window.addEventListener('scroll', function () {
+        if (self._activeInfoBtn) self.hideInfoPopover();
+      }, true);
     },
 
     // Toast Manager

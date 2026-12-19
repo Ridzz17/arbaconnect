@@ -662,9 +662,10 @@
 
                       <!-- Action Call-To-Action Toolbar -->
                       <div class="flex flex-col sm:flex-row items-center justify-between gap-space-md pt-space-lg mt-space-md pt-4">
-                        <div class="flex items-center gap-2 text-on-surface-variant font-body-sm text-body-sm text-xs">
-                          <span class="material-symbols-outlined text-primary text-[18px]">lock</span>
-                          <span>Alokasi stok otomatis akan mengunci kuantitas dalam sistem secara instan.</span>
+                        <div class="flex items-center gap-1.5 text-on-surface-variant font-body-sm text-body-sm text-xs">
+                          <span class="material-symbols-outlined text-primary text-[16px]">lock</span>
+                          <span>Alokasi stok terkunci</span>
+                          ${window.ArbaApp.infoBtn('Alokasi stok otomatis akan mengunci kuantitas dalam sistem secara instan.', 'Informasi alokasi stok')}
                         </div>
                         <div class="flex items-center gap-2 w-full sm:w-auto justify-end flex-wrap">
                           <!-- Dropdown Actions -->
@@ -1461,9 +1462,9 @@
               </select>
             </div>
 
-            <div class="p-2.5 bg-status-danger-bg text-rose-600 rounded-lg text-[11px] font-semibold flex items-center gap-1.5">
-              <span class="material-symbols-outlined text-[16px]">info</span>
-              <span>Pesanan yang ditolak akan dipindahkan ke tab Void/Rejeksi untuk audit CDOB.</span>
+            <div class="flex items-center gap-1 text-[11px] text-rose-600 font-semibold">
+              <span>Dipindahkan ke tab Void/Rejeksi</span>
+              ${window.ArbaApp.infoBtn('Pesanan yang ditolak akan dipindahkan ke tab Void/Rejeksi untuk audit CDOB.', 'Informasi rejeksi pesanan')}
             </div>
           </div>
 

@@ -138,9 +138,9 @@
             <div class="bg-surface-container-lowest p-6 rounded-xl border border-border-subtle/60">
               <div class="flex items-center gap-2.5 pb-4 mb-4 border-b border-border-subtle">
                 <span class="material-symbols-outlined text-primary text-[22px]">badge</span>
-                <div>
+                <div class="flex items-center gap-1">
                   <h3 class="text-base font-bold text-on-surface">Edit Detail Profil Pengguna</h3>
-                  <p class="text-xs text-on-surface-variant">Perubahan langsung tersimpan di perangkat lokal &amp; disinkronkan ke Server SQL Pusat.</p>
+                  ${window.ArbaApp.infoBtn('Perubahan langsung tersimpan di perangkat lokal & disinkronkan ke Server SQL Pusat.', 'Informasi penyimpanan profil')}
                 </div>
               </div>
 
@@ -254,9 +254,9 @@
               <div class="flex items-center justify-between pb-4 mb-4 border-b border-border-subtle">
                 <div class="flex items-center gap-2.5">
                   <span class="material-symbols-outlined text-amber-600 text-[22px]">lock_reset</span>
-                  <div>
+                  <div class="flex items-center gap-1">
                     <h3 class="text-base font-bold text-on-surface">Ganti Password Login &amp; PIN Offline</h3>
-                    <p class="text-xs text-on-surface-variant">Gunakan kombinasi kata sandi baru yang kuat. Berlaku untuk login Online maupun Offline.</p>
+                    ${window.ArbaApp.infoBtn('Gunakan kombinasi kata sandi baru yang kuat. Berlaku untuk login Online maupun Offline.', 'Informasi password')}
                   </div>
                 </div>
                 <button
@@ -1080,12 +1080,9 @@
         <div class="modal-header">
           <div class="flex items-center gap-2">
             <span class="material-symbols-outlined text-primary text-[22px]">${isEdit ? 'manage_accounts' : 'person_add'}</span>
-            <div>
-              <h3 class="font-bold text-sm text-on-surface">
-                ${isEdit ? 'Edit Detail User, Hak Akses & Reset Password (' + window.ArbaUtils.escapeHtml(u.name) + ')' : 'Tambah Akun Pengguna Baru (RBAC)'}
-              </h3>
-              <p class="text-[11px] text-on-surface-variant">Otoritas Super Admin: atur kredensial dan halaman yang boleh diakses user ini.</p>
-            </div>
+            <h3 class="font-bold text-sm text-on-surface">
+              ${isEdit ? 'Edit Detail User, Hak Akses & Reset Password (' + window.ArbaUtils.escapeHtml(u.name) + ')' : 'Tambah Akun Pengguna Baru (RBAC)'}
+            </h3>
           </div>
           <button class="icon-btn" onclick="window.ArbaApp.closeModal()">
             <span class="material-symbols-outlined text-[18px]">close</span>

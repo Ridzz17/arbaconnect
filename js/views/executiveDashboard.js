@@ -253,9 +253,9 @@
               <div class="flex items-center justify-between">
                 <div class="flex items-center gap-2">
                   <span class="material-symbols-outlined text-[20px] text-amber-600">notification_important</span>
-                  <div>
-                    <div class="font-bold text-xs text-on-surface">PERINGATAN STOK MINIMUM (ROP) — Persediaan Gudang di Bawah Ambang Aman</div>
-                    <div class="text-[11px] text-on-surface-variant">Ambang titik pesan ulang (Reorder Point) dihitung secara proporsional berdasarkan volume distribusi bulanan setiap SKU.</div>
+                  <div class="flex items-center gap-1">
+                    <div class="font-bold text-xs text-on-surface">Peringatan Stok Minimum (ROP)</div>
+                    ${window.ArbaApp.infoBtn('Ambang titik pesan ulang (Reorder Point) dihitung secara proporsional berdasarkan volume distribusi bulanan setiap SKU.', 'Informasi ROP')}
                   </div>
                 </div>
               </div>
@@ -292,9 +292,9 @@
               <div class="flex items-center justify-between">
                 <div class="flex items-center gap-2">
                   <span class="material-symbols-outlined text-[20px] text-rose-600">event_busy</span>
-                  <div>
-                    <div class="font-bold text-xs text-on-surface">PERINGATAN MASA KEDALUWARSA (FEFO) — Batch Mendekati Tanggal Kedaluwarsa</div>
-                    <div class="text-[11px] text-on-surface-variant">Memantau posisi batch dengan sisa masa simpan pendek di gudang maupun mitra apotek untuk prioritas distribusi lebih awal.</div>
+                  <div class="flex items-center gap-1">
+                    <div class="font-bold text-xs text-on-surface">Peringatan Masa Kedaluwarsa (FEFO)</div>
+                    ${window.ArbaApp.infoBtn('Memantau posisi batch dengan sisa masa simpan pendek di gudang maupun mitra apotek untuk prioritas distribusi lebih awal.', 'Informasi FEFO')}
                   </div>
                 </div>
               </div>

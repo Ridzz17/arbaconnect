@@ -1193,10 +1193,7 @@
             <div class="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
               <span class="material-symbols-outlined text-[20px]">upload_file</span>
             </div>
-            <div>
-              <h3 class="font-bold text-sm text-on-surface">Skema Migrasi &amp; Impor Data Awal Pelanggan B2B (.CSV)</h3>
-              <p class="text-[11px] text-on-surface-variant">Unggah berkas CSV dari Excel lama CV Arba'in atau gunakan template standar</p>
-            </div>
+            <h3 class="font-bold text-sm text-on-surface">Skema Migrasi &amp; Impor Data Awal Pelanggan B2B (.CSV)</h3>
           </div>
           <button class="icon-btn" onclick="window.ArbaApp.closeModal()">
             <span class="material-symbols-outlined text-[18px]">close</span>
