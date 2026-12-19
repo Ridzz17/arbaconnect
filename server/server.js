@@ -320,6 +320,13 @@ function buildAiErpContext(state, user, opts) {
   const allReturns = Array.isArray(state && state.returns) ? state.returns : [];
   const allCollections = Array.isArray(state && state.collections) ? state.collections : [];
 
+  const q = String(opts.query || '').toLowerCase();
+  const isSpecificQuery = Boolean(q);
+  const needsProducts = !isSpecificQuery || /produk|sku|stok|rop|fefo|ed\b|expired|karantina|batch|briefing|mendesak|saran|order|gudang|produksi/i.test(q);
+  const needsOutlets = !isSpecificQuery || /outlet|apotek|minimarket|piutang|overdue|kredit|aging|churn|dingin|wa\b|whatsapp|tagih|briefing|mendesak|saran|order/i.test(q);
+  const needsOrders = !isSpecificQuery || /order|faktur|verifikasi|pending|geofence|briefing|mendesak/i.test(q);
+  const needsReturns = !isSpecificQuery || /retur|bap|karantina|credit note|briefing|mendesak/i.test(q);
+
   const products = allProducts.map((p) => ({
     sku: p.sku,
     name: p.name,
@@ -404,7 +411,7 @@ function buildAiErpContext(state, user, opts) {
     }))
   };
 
-  return {
+  const ctxOut = {
     user: {
       name: (user && user.name) || 'Pengguna',
       role,
@@ -412,14 +419,25 @@ function buildAiErpContext(state, user, opts) {
     },
     activeView: opts.activePath || '',
     selectedOutletId: opts.selectedOutletId || '',
-    products,
-    lowStockSkus,
-    nearExpirySkus,
-    outlets,
-    ordersSummary,
-    returnsSummary,
-    collectionsCount: allCollections.length
+    overview: {
+      totalSkus: products.length,
+      lowStockCount: lowStockSkus.length,
+      nearExpiryCount: nearExpirySkus.length,
+      totalOutlets: outlets.length,
+      pendingOrdersCount: ordersSummary.pendingCount,
+      pendingReturnsCount: returnsSummary.pendingQcCount,
+      collectionsCount: allCollections.length
+    }
   };
+  if (needsProducts) {
+    ctxOut.products = products;
+    ctxOut.lowStockSkus = lowStockSkus;
+    ctxOut.nearExpirySkus = nearExpirySkus;
+  }
+  if (needsOutlets) ctxOut.outlets = outlets;
+  if (needsOrders) ctxOut.ordersSummary = ordersSummary;
+  if (needsReturns) ctxOut.returnsSummary = returnsSummary;
+  return ctxOut;
 }
 
 async function callGeminiChatApi({ apiKey, model, message, history, erpContext, user }) {
@@ -488,21 +506,29 @@ async function callGeminiChatApi({ apiKey, model, message, history, erpContext, 
 
   const generationConfig = {
     temperature: 0.35,
-    maxOutputTokens: 1200
+    maxOutputTokens: 700
   };
   if (/gemini-2\.5/i.test(safeModel)) {
     generationConfig.thinkingConfig = { thinkingBudget: 0 };
   }
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemText }] },
-      contents,
-      generationConfig
-    })
-  });
+  const ac = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ac ? setTimeout(() => ac.abort(new Error('Gemini API timeout (8s)')), 8000) : null;
+  let res;
+  try {
+    res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: ac ? ac.signal : undefined,
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemText }] },
+        contents,
+        generationConfig
+      })
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
@@ -522,7 +548,134 @@ async function callGeminiChatApi({ apiKey, model, message, history, erpContext, 
   };
 }
 
+function prepareGeminiPayload({ model, message, history, erpContext, user }) {
+  const safeModel = String(model || 'gemini-2.5-flash').replace(/[^a-zA-Z0-9._-]/g, '');
+  const systemText = [
+    "Anda adalah ArbaCopilot, asisten AI resmi sistem logistik herbal & CRM B2B ArbaConnect ERP untuk CV Arba'in Solo Raya.",
+    `Pengguna saat ini: ${user.name} (peran: ${user.role}, jabatan: ${user.title}).`,
+    'Aturan ketat:',
+    '1. Jawab pertanyaan operasional ERP HANYA berdasarkan data JSON erpContext berikut. Jangan pernah mengarang angka stok, nomor batch, atau nilai piutang.',
+    '2. Anda juga dapat menjawab pertanyaan umum (CDOB BPOM, strategi distribusi herbal, draf pesan WhatsApp, atau diskusi bisnis umum) secara ringkas, ramah, dan terstruktur dalam Bahasa Indonesia.',
+    '3. Gunakan format Markdown ringkas (poin bullet dan cetak tebal) agar mudah dibaca di drawer widget.',
+    '4. Jika pengguna meminta diarahkan ke halaman/bagian tertentu atau jawaban Anda relevan dengan halaman aplikasi, tambahkan 1-2 tag navigasi di paling akhir jawaban dengan format persis:',
+    '[[NAV:path|sectionId|Label Tombol]]',
+    'Daftar path|sectionId yang valid:',
+    '- executive-dashboard|sec-exec-rop-fefo|Buka Alarm ROP & FEFO',
+    '- executive-dashboard|sec-exec-churn-aging|Buka Radar Apotek Dingin & AR Aging',
+    '- executive-dashboard|sec-exec-stream|Buka Aliran Order Live',
+    '- inventory-stock-ledger|sec-inv-returns|Buka Retur & BAP CDOB',
+    '- inventory-stock-ledger|sec-inv-ledger|Buka Buku Besar Stok',
+    '- inventory-stock-ledger|sec-inv-audit|Buka Audit Log Terpisah',
+    '- b2b-crm-directory|sec-crm-aging|Buka Umur Piutang & CRM',
+    '- order-approval-queue||Buka Verifikasi Order',
+    '- field-sales-pwa-preview||Buka Field Sales PWA',
+    '- user-management||Buka Manajemen Pengguna',
+    '- user-profile-settings||Buka Pengaturan Profil',
+    'Jangan pernah mengarang path di luar daftar tersebut.',
+    '',
+    'DATA LIVE ERP (JSON):',
+    JSON.stringify(erpContext)
+  ].join('\n');
+
+  const rawTurns = [];
+  (Array.isArray(history) ? history.slice(-4) : []).forEach((h) => {
+    if (!h || !h.content) return;
+    const text = String(h.content).trim().slice(0, 1200);
+    if (!text) return;
+    rawTurns.push({ role: h.role === 'assistant' ? 'model' : 'user', text });
+  });
+  rawTurns.push({ role: 'user', text: String(message || '').trim().slice(0, 1500) });
+
+  while (rawTurns.length > 1 && rawTurns[0].role === 'model') rawTurns.shift();
+  const contents = [];
+  rawTurns.forEach((turn) => {
+    if (!turn.text) return;
+    const last = contents[contents.length - 1];
+    if (last && last.role === turn.role) {
+      last.parts[0].text += '\n\n' + turn.text;
+    } else {
+      contents.push({ role: turn.role, parts: [{ text: turn.text }] });
+    }
+  });
+
+  const generationConfig = { temperature: 0.35, maxOutputTokens: 700 };
+  if (/gemini-2\.5/i.test(safeModel)) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
+  return { safeModel, systemText, contents, generationConfig };
+}
+
+async function streamGeminiChatApi({ apiKey, model, message, history, erpContext, user, onDelta }) {
+  const { safeModel, systemText, contents, generationConfig } = prepareGeminiPayload({ model, message, history, erpContext, user });
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(safeModel)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+
+  const ac = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer = ac ? setTimeout(() => ac.abort(new Error('Gemini Stream timeout (9s)')), 9000) : null;
+
+  let res;
+  try {
+    res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: ac ? ac.signal : undefined,
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemText }] },
+        contents,
+        generationConfig
+      })
+    });
+  } catch (err) {
+    if (timer) clearTimeout(timer);
+    throw err;
+  }
+
+  if (!res.ok) {
+    if (timer) clearTimeout(timer);
+    const errText = await res.text().catch(() => '');
+    throw new Error(`HTTP ${res.status}: ${errText.slice(0, 200)}`);
+  }
+
+  let fullText = '';
+  let buffer = '';
+  const decoder = new TextDecoder('utf-8');
+
+  try {
+    for await (const chunk of res.body) {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      buffer += decoder.decode(chunk, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith('data:')) continue;
+        const jsonStr = line.slice(5).trim();
+        if (!jsonStr || jsonStr === '[DONE]') continue;
+        try {
+          const parsed = JSON.parse(jsonStr);
+          const cand = parsed && Array.isArray(parsed.candidates) ? parsed.candidates[0] : null;
+          const parts = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
+          const delta = parts.map((p) => p.text || '').join('');
+          if (delta) {
+            fullText += delta;
+            if (typeof onDelta === 'function') onDelta(delta, fullText);
+          }
+        } catch (e) {}
+      }
+    }
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+
+  const trimmed = fullText.trim();
+  if (!trimmed) throw new Error('Respons Gemini kosong');
+  return { text: trimmed };
+}
+
 let cachedDiscoveredGeminiModels = { fetchedAt: 0, models: [] };
+let stickyGeminiModel = { model: '', expiresAt: 0 };
 
 async function discoverAvailableGeminiFlashModels(apiKey) {
   const now = Date.now();
@@ -563,17 +716,24 @@ async function discoverAvailableGeminiFlashModels(apiKey) {
   }
 }
 
-async function callGeminiWithFallback({ apiKey, primaryModel, message, history, erpContext, user }) {
+function buildCandidateModelList(primaryModel) {
   const candidates = [];
   const pushUnique = (m) => {
     const clean = String(m || '').trim().replace(/^models\//, '');
     if (clean && !candidates.includes(clean)) candidates.push(clean);
   };
-
+  if (stickyGeminiModel.model && stickyGeminiModel.expiresAt > Date.now()) {
+    pushUnique(stickyGeminiModel.model);
+  }
   pushUnique(primaryModel || 'gemini-2.5-flash');
   String(process.env.GEMINI_FALLBACK_MODELS || '')
     .split(',')
     .forEach(pushUnique);
+  return { candidates, pushUnique };
+}
+
+async function callGeminiWithFallback({ apiKey, primaryModel, message, history, erpContext, user, onDelta }) {
+  const { candidates, pushUnique } = buildCandidateModelList(primaryModel);
 
   let lastErr = null;
   let discoveredInjected = false;
@@ -581,22 +741,41 @@ async function callGeminiWithFallback({ apiKey, primaryModel, message, history, 
 
   for (let i = 0; i < candidates.length && i < maxAttempts; i++) {
     const modelName = candidates[i];
+    let emittedAnyDelta = false;
     try {
-      const res = await callGeminiChatApi({
-        apiKey,
-        model: modelName,
-        message,
-        history,
-        erpContext,
-        user
-      });
+      const res = typeof onDelta === 'function'
+        ? await streamGeminiChatApi({
+            apiKey,
+            model: modelName,
+            message,
+            history,
+            erpContext,
+            user,
+            onDelta: (delta, full) => {
+              emittedAnyDelta = true;
+              onDelta(delta, full);
+            }
+          })
+        : await callGeminiChatApi({
+            apiKey,
+            model: modelName,
+            message,
+            history,
+            erpContext,
+            user
+          });
       if (res && res.text) {
-        return { text: res.text, usage: res.usage, modelUsed: modelName };
+        stickyGeminiModel = { model: modelName, expiresAt: Date.now() + 15 * 60 * 1000 };
+        return { text: res.text, usage: res.usage || null, modelUsed: modelName };
       }
     } catch (err) {
       lastErr = err;
+      if (emittedAnyDelta) throw err;
+      if (stickyGeminiModel.model === modelName) {
+        stickyGeminiModel = { model: '', expiresAt: 0 };
+      }
       const msg = String((err && err.message) || '');
-      const retryable = /HTTP (503|404|429)|Respons Gemini kosong|UNAVAILABLE|OVERLOADED|NOT_FOUND/i.test(msg);
+      const retryable = /HTTP (503|404|429)|Respons Gemini kosong|UNAVAILABLE|OVERLOADED|NOT_FOUND|timeout|abort/i.test(msg);
       if (!retryable) throw err;
 
       if (!discoveredInjected) {
@@ -652,7 +831,7 @@ function extractNavActionsFromReply(rawText, userMessage, user) {
     const q = `${userMessage || ''} ${cleanReply}`.toLowerCase();
     if (/retur|bap|karantina|credit note/i.test(q)) {
       actions.push({ path: 'inventory-stock-ledger', sectionId: 'sec-inv-returns', label: 'Buka Retur & BAP CDOB' });
-    } else if (/audit log|jejak barang|traceability/i.test(q)) {
+    } else if (/audit log|log audit|jejak barang|traceability/i.test(q)) {
       actions.push({ path: 'inventory-stock-ledger', sectionId: 'sec-inv-audit', label: 'Buka Audit Log Terpisah' });
     } else if (/rop|stok|gudang|buku besar|fefo|near-ed/i.test(q)) {
       actions.push({ path: 'inventory-stock-ledger', sectionId: 'sec-inv-ledger', label: 'Buka Stok & Buku Besar' });
@@ -683,8 +862,20 @@ function extractNavActionsFromReply(rawText, userMessage, user) {
   };
 }
 
+function tryFastPathNavigation(userMessage, user) {
+  const q = String(userMessage || '').trim();
+  if (!q || q.length > 100) return null;
+  if (!/(arahkan|buka|tampilkan|pergi|masuk|lihat|ke\s+halaman|ke\s+menu)/i.test(q)) return null;
+  const parsed = extractNavActionsFromReply('', q, user);
+  if (!parsed.actions || parsed.actions.length === 0) return null;
+  return {
+    reply: 'Berikut akses cepat ke halaman/bagian yang Anda tuju. Silakan klik tombol di bawah ini:',
+    actions: parsed.actions
+  };
+}
+
 function generateLocalServerAiReply(message, state, user, erpContext) {
-  const ctx = erpContext || buildAiErpContext(state, user);
+  const ctx = (erpContext && Array.isArray(erpContext.outlets)) ? erpContext : buildAiErpContext(state, user);
   const q = String(message || '').toLowerCase();
   const rp = (n) => 'Rp ' + (Number(n) || 0).toLocaleString('id-ID');
 
@@ -4424,7 +4615,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 6B) ArbaCopilot AI Chat Endpoint (`POST /api/ai/chat` - Hybrid Gemini API + Local ERP Fallback, RBAC-Aware)
+  // 6B) ArbaCopilot AI Chat Endpoint (`POST /api/ai/chat` - Hybrid Gemini SSE Streaming + Fast-Path + Local Fallback)
   if (pathname === '/api/ai/chat' && req.method === 'POST') {
     const auth = authenticateRequest(req, parsedUrl);
     if (!auth.ok) {
@@ -4436,13 +4627,46 @@ const server = http.createServer(async (req, res) => {
       if (!userMessage) {
         return sendJson(res, 400, { status: 'error', message: 'Pesan tidak boleh kosong.' }, req);
       }
-      const rawHistory = Array.isArray(body && body.history) ? body.history.slice(-8) : [];
+      const rawHistory = Array.isArray(body && body.history) ? body.history.slice(-4) : [];
       const activePath = String((body && body.activePath) || '').slice(0, 80);
       const selectedOutletId = String((body && body.selectedOutletId) || '').slice(0, 40);
+      const wantsStream = Boolean((body && body.stream) || parsedUrl.searchParams.get('stream') === '1');
+
+      const sendSseEvent = (eventName, dataObj) => {
+        res.write(`event: ${eventName}\ndata: ${JSON.stringify(dataObj)}\n\n`);
+      };
+      if (wantsStream) {
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          'Connection': 'keep-alive',
+          'Access-Control-Allow-Origin': getAllowedCorsOrigin(req),
+          'Access-Control-Allow-Credentials': 'true',
+          'Vary': 'Origin'
+        });
+      }
+
+      // Fast-Path Navigasi Instan (< 10ms) tanpa menunggu LLM
+      const fastNav = tryFastPathNavigation(userMessage, auth.user);
+      if (fastNav) {
+        appendUserAiChatTurn(auth.user.id, userMessage, fastNav.reply, 'Navigasi Cepat');
+        const fastPayload = {
+          status: 'ok',
+          mode: 'fast-nav',
+          model: 'arba-nav-router',
+          reply: fastNav.reply,
+          actions: fastNav.actions
+        };
+        if (wantsStream) {
+          sendSseEvent('done', fastPayload);
+          return res.end();
+        }
+        return sendJson(res, 200, fastPayload, req);
+      }
 
       await ensureCloudKvHydrated();
       const state = getCentralState();
-      const erpContext = buildAiErpContext(state, auth.user, { activePath, selectedOutletId });
+      const erpContext = buildAiErpContext(state, auth.user, { activePath, selectedOutletId, query: userMessage });
 
       const geminiKey = String(process.env.GEMINI_API_KEY || '').trim();
       const geminiModel = String(process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
@@ -4455,19 +4679,28 @@ const server = http.createServer(async (req, res) => {
             message: userMessage,
             history: rawHistory,
             erpContext,
-            user: auth.user
+            user: auth.user,
+            onDelta: wantsStream ? (deltaText) => {
+              const cleanDelta = String(deltaText || '').replace(/\[\[NAV:[^\]]*\]\]/g, '');
+              if (cleanDelta) sendSseEvent('delta', { text: cleanDelta });
+            } : undefined
           });
           if (geminiReply && geminiReply.text) {
             const parsedGem = extractNavActionsFromReply(geminiReply.text, userMessage, auth.user);
             appendUserAiChatTurn(auth.user.id, userMessage, parsedGem.reply, 'Gemini AI');
-            return sendJson(res, 200, {
+            const gemPayload = {
               status: 'ok',
               mode: 'gemini-ai',
               model: geminiReply.modelUsed,
               reply: parsedGem.reply,
               actions: parsedGem.actions,
               usage: geminiReply.usage || null
-            }, req);
+            };
+            if (wantsStream) {
+              sendSseEvent('done', gemPayload);
+              return res.end();
+            }
+            return sendJson(res, 200, gemPayload, req);
           }
         } catch (aiErr) {
           const errMsg = String((aiErr && aiErr.message) || '');
@@ -4482,12 +4715,14 @@ const server = http.createServer(async (req, res) => {
             fallbackReason = `Model Gemini tidak ditemukan (${geminiModel})`;
           } else if (/400|INVALID_ARGUMENT/i.test(errMsg)) {
             fallbackReason = 'Format request ditolak Gemini (HTTP 400)';
+          } else if (/timeout|abort/i.test(errMsg)) {
+            fallbackReason = 'Gemini terlalu lama merespons (>8 detik)';
           }
           console.warn('[ArbaCopilot] Gemini API fallback ke Local Engine:', errMsg);
           const fallbackText = generateLocalServerAiReply(userMessage, state, auth.user, erpContext);
           const parsedFb = extractNavActionsFromReply(fallbackText, userMessage, auth.user);
           appendUserAiChatTurn(auth.user.id, userMessage, parsedFb.reply, 'Fallback Lokal · ' + fallbackReason);
-          return sendJson(res, 200, {
+          const fbPayload = {
             status: 'ok',
             mode: 'local-fallback',
             model: 'arba-local-erp',
@@ -4495,20 +4730,30 @@ const server = http.createServer(async (req, res) => {
             reply: parsedFb.reply,
             actions: parsedFb.actions,
             note: 'Beralih otomatis ke ArbaCopilot Lokal (' + fallbackReason + ').'
-          }, req);
+          };
+          if (wantsStream) {
+            sendSseEvent('done', fbPayload);
+            return res.end();
+          }
+          return sendJson(res, 200, fbPayload, req);
         }
       }
 
       const localText = generateLocalServerAiReply(userMessage, state, auth.user, erpContext);
       const parsedLoc = extractNavActionsFromReply(localText, userMessage, auth.user);
       appendUserAiChatTurn(auth.user.id, userMessage, parsedLoc.reply, 'Hybrid Lokal');
-      return sendJson(res, 200, {
+      const locPayload = {
         status: 'ok',
         mode: 'local-engine',
         model: 'arba-local-erp',
         reply: parsedLoc.reply,
         actions: parsedLoc.actions
-      }, req);
+      };
+      if (wantsStream) {
+        sendSseEvent('done', locPayload);
+        return res.end();
+      }
+      return sendJson(res, 200, locPayload, req);
     } catch (err) {
       return sendJson(res, 400, { status: 'error', message: 'Gagal memproses pesan ArbaCopilot: ' + err.message }, req);
     }

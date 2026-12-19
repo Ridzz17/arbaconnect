@@ -127,7 +127,7 @@
     var actions = [];
     if (/retur|bap|karantina|credit note/i.test(q)) {
       actions.push({ path: 'inventory-stock-ledger', sectionId: 'sec-inv-returns', label: 'Buka Retur & BAP CDOB' });
-    } else if (/audit log|jejak barang|traceability/i.test(q)) {
+    } else if (/audit log|log audit|jejak barang|traceability/i.test(q)) {
       actions.push({ path: 'inventory-stock-ledger', sectionId: 'sec-inv-audit', label: 'Buka Audit Log Terpisah' });
     } else if (/rop|stok|gudang|buku besar|fefo|near-ed/i.test(q)) {
       actions.push({ path: 'inventory-stock-ledger', sectionId: 'sec-inv-ledger', label: 'Buka Stok & Buku Besar' });
@@ -529,7 +529,7 @@
     var st = window.ArbaStore ? window.ArbaStore.getState() : { isOnline: false };
     var isHttp = typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol);
     var historyPayload = messages
-      .slice(-9, -1)
+      .slice(-5, -1)
       .filter(function (m) { return !m.isWelcome; })
       .map(function (m) { return { role: m.role, content: m.text }; });
     while (historyPayload.length > 0 && historyPayload[0].role === 'assistant') {
@@ -543,7 +543,7 @@
           var tok = window.ArbaOfflineSync.getAuthToken();
           if (tok) headers['Authorization'] = 'Bearer ' + tok;
         }
-        var res = await fetch('/api/ai/chat', {
+        var res = await fetch('/api/ai/chat?stream=1', {
           method: 'POST',
           headers: headers,
           credentials: 'same-origin',
@@ -551,26 +551,130 @@
             message: text,
             history: historyPayload,
             activePath: st.currentPath || '',
-            selectedOutletId: st.selectedOutletId || ''
+            selectedOutletId: st.selectedOutletId || '',
+            stream: true
           })
         });
+        if (res.status === 401) {
+          activeModeLabel = 'Sesi Berakhir';
+          messages.push({
+            role: 'assistant',
+            text: 'Sesi login Anda telah berakhir (401). Silakan Logout dan Login kembali.',
+            mode: 'Sesi Berakhir',
+            actions: []
+          });
+          isSending = false;
+          render();
+          return;
+        }
         if (res.ok) {
-          var data = await res.json();
-          if (data && data.reply) {
-            activeModeLabel = data.mode === 'gemini-ai'
-              ? 'Gemini AI'
-              : (data.mode === 'local-fallback' ? 'Fallback Lokal' : 'Hybrid Lokal');
-            var msgModeMeta = data.fallbackReason
-              ? activeModeLabel + ' · ' + data.fallbackReason
-              : activeModeLabel;
-            var safeActions = filterNavActionsForUser(
-              Array.isArray(data.actions) && data.actions.length > 0 ? data.actions : inferLocalNavActions(text, data.reply, st),
-              st
-            );
-            messages.push({ role: 'assistant', text: data.reply, mode: msgModeMeta, actions: safeActions });
-            isSending = false;
-            render();
-            return;
+          var contentType = (res.headers.get('content-type') || '').toLowerCase();
+          if (contentType.indexOf('text/event-stream') !== -1 && res.body && typeof res.body.getReader === 'function') {
+            var reader = res.body.getReader();
+            var decoder = new TextDecoder('utf-8');
+            var sseBuf = '';
+            var streamMsg = { role: 'assistant', text: '', mode: 'Gemini AI · Streaming...', actions: [] };
+            var msgAdded = false;
+            var gotDone = false;
+
+            function mapModeLabel(modeStr, fallbackReason) {
+              var lbl = modeStr === 'gemini-ai'
+                ? 'Gemini AI'
+                : (modeStr === 'fast-nav'
+                  ? 'Navigasi Cepat'
+                  : (modeStr === 'local-fallback' ? 'Fallback Lokal' : 'Hybrid Lokal'));
+              return fallbackReason ? lbl + ' · ' + fallbackReason : lbl;
+            }
+
+            while (true) {
+              var chunk = await reader.read();
+              if (chunk.done) break;
+              sseBuf += decoder.decode(chunk.value, { stream: true });
+              var parts = sseBuf.split('\n\n');
+              sseBuf = parts.pop();
+              for (var p = 0; p < parts.length; p++) {
+                var block = parts[p];
+                if (!block) continue;
+                var evName = 'message';
+                var evDataLines = [];
+                var lines = block.split('\n');
+                for (var l = 0; l < lines.length; l++) {
+                  var line = lines[l];
+                  if (line.indexOf('event:') === 0) {
+                    evName = line.slice(6).trim();
+                  } else if (line.indexOf('data:') === 0) {
+                    evDataLines.push(line.slice(5).trim());
+                  }
+                }
+                if (!evDataLines.length) continue;
+                var payload = null;
+                try {
+                  payload = JSON.parse(evDataLines.join('\n'));
+                } catch (parseErr) {
+                  payload = null;
+                }
+                if (!payload) continue;
+
+                if (evName === 'delta' && payload.text) {
+                  if (!msgAdded) {
+                    messages.push(streamMsg);
+                    msgAdded = true;
+                    isSending = false;
+                  }
+                  streamMsg.text += payload.text;
+                  render();
+                } else if (evName === 'done') {
+                  gotDone = true;
+                  var finalText = payload.reply || streamMsg.text || '';
+                  activeModeLabel = payload.mode === 'gemini-ai'
+                    ? 'Gemini AI'
+                    : (payload.mode === 'fast-nav'
+                      ? 'Navigasi Cepat'
+                      : (payload.mode === 'local-fallback' ? 'Fallback Lokal' : 'Hybrid Lokal'));
+                  var doneModeMeta = mapModeLabel(payload.mode, payload.fallbackReason);
+                  var doneActions = filterNavActionsForUser(
+                    Array.isArray(payload.actions) && payload.actions.length > 0
+                      ? payload.actions
+                      : inferLocalNavActions(text, finalText, st),
+                    st
+                  );
+                  streamMsg.text = finalText;
+                  streamMsg.mode = doneModeMeta;
+                  streamMsg.actions = doneActions;
+                  if (!msgAdded) {
+                    messages.push(streamMsg);
+                    msgAdded = true;
+                  }
+                  isSending = false;
+                  render();
+                }
+              }
+            }
+            if (gotDone || msgAdded) {
+              isSending = false;
+              render();
+              return;
+            }
+          } else {
+            var data = await res.json();
+            if (data && data.reply) {
+              activeModeLabel = data.mode === 'gemini-ai'
+                ? 'Gemini AI'
+                : (data.mode === 'fast-nav'
+                  ? 'Navigasi Cepat'
+                  : (data.mode === 'local-fallback' ? 'Fallback Lokal' : 'Hybrid Lokal'));
+              var msgModeMeta = data.fallbackReason
+                ? activeModeLabel + ' · ' + data.fallbackReason
+                : activeModeLabel;
+              var safeActions = filterNavActionsForUser(
+                Array.isArray(data.actions) && data.actions.length > 0 ? data.actions : inferLocalNavActions(text, data.reply, st),
+                st
+              );
+              messages.push({ role: 'assistant', text: data.reply, mode: msgModeMeta, actions: safeActions });
+              isSending = false;
+              render();
+              return;
+            }
           }
         }
       } catch (err) {
