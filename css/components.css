@@ -329,7 +329,8 @@
   animation: scaleUp 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.modal-dialog.max-w-4xl {
+.modal-dialog.max-w-4xl,
+.modal-dialog-xl {
   max-width: 880px;
 }
 
@@ -385,10 +386,19 @@
   padding: 0.9rem 1.15rem;
   border-bottom: 1px solid var(--color-border-subtle);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 0.75rem;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+
+.modal-header > :first-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.modal-header .icon-btn {
+  flex-shrink: 0;
 }
 
 .modal-title {

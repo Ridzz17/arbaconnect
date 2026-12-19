@@ -250,10 +250,10 @@
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <!-- Kolom Kiri: Peringatan Stok Minimum (ROP) -->
             <div class="rounded-xl p-4 flex flex-col gap-2.5 bg-surface-container-low border border-border-subtle">
-              <div class="flex items-center justify-between">
-                <div class="flex items-center gap-2">
-                  <span class="material-symbols-outlined text-[20px] text-amber-600">notification_important</span>
-                  <div class="flex items-center gap-1">
+              <div class="flex items-start justify-between">
+                <div class="flex items-start gap-2">
+                  <span class="material-symbols-outlined text-[20px] text-amber-600 shrink-0 mt-0.5">notification_important</span>
+                  <div class="flex items-start gap-1">
                     <div class="font-bold text-xs text-on-surface">Peringatan Stok Minimum (ROP)</div>
                     ${window.ArbaApp.infoBtn('Ambang titik pesan ulang (Reorder Point) dihitung secara proporsional berdasarkan volume distribusi bulanan setiap SKU.', 'Informasi ROP')}
                   </div>
@@ -262,19 +262,19 @@
               <div class="space-y-2">
                 ${analytics.orangeStockAlarms.map(function (al) {
                   return `
-                    <div class="p-2.5 rounded-lg bg-surface-container-lowest border border-border-subtle flex items-center justify-between gap-2">
-                      <div>
+                    <div class="p-2.5 rounded-lg bg-surface-container-lowest border border-border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div class="min-w-0 flex-1">
                         <div class="font-bold text-xs text-on-surface">${al.name}</div>
                         <div class="text-[11px] text-on-surface-variant">Distribusi: <b>${al.consumptionNote}</b> · Ambang ROP: <b>${al.rop} unit</b></div>
                       </div>
-                      <div class="flex items-center gap-2">
-                        <div class="text-right">
-                          <div class="font-mono font-bold text-xs text-amber-600">Saldo: ${al.stock} unit</div>
-                          <div class="text-[10px] font-semibold text-on-surface-variant">Defisit ${al.shortage} unit dari ROP</div>
+                      <div class="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-border-subtle/50 shrink-0">
+                        <div class="text-left sm:text-right">
+                          <div class="font-mono font-bold text-xs text-amber-600 whitespace-nowrap">Saldo: ${al.stock} unit</div>
+                          <div class="text-[10px] font-semibold text-on-surface-variant whitespace-nowrap">Defisit ${al.shortage} unit dari ROP</div>
                         </div>
                         <button
                           type="button"
-                          class="btn-orange-alarm-restock px-2.5 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white text-[11px] font-semibold cursor-pointer border-0 shrink-0"
+                          class="btn-orange-alarm-restock px-2.5 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white text-[11px] font-semibold cursor-pointer border-0 shrink-0 whitespace-nowrap"
                           data-sku="${window.ArbaUtils.escapeHtml(al.sku)}"
                           data-name="${window.ArbaUtils.escapeHtml(al.name)}"
                         >
@@ -289,23 +289,23 @@
 
             <!-- Kolom Kanan: Peringatan Masa Kedaluwarsa (FEFO) -->
             <div class="rounded-xl p-4 flex flex-col gap-2.5 bg-surface-container-low border border-border-subtle">
-              <div class="flex items-center justify-between">
-                <div class="flex items-center gap-2">
-                  <span class="material-symbols-outlined text-[20px] text-rose-600">event_busy</span>
-                  <div class="flex items-center gap-1">
+              <div class="flex items-start justify-between">
+                <div class="flex items-start gap-2">
+                  <span class="material-symbols-outlined text-[20px] text-rose-600 shrink-0 mt-0.5">event_busy</span>
+                  <div class="flex items-start gap-1">
                     <div class="font-bold text-xs text-on-surface">Peringatan Masa Kedaluwarsa (FEFO)</div>
                     ${window.ArbaApp.infoBtn('Memantau posisi batch dengan sisa masa simpan pendek di gudang maupun mitra apotek untuk prioritas distribusi lebih awal.', 'Informasi FEFO')}
                   </div>
                 </div>
               </div>
-              <div class="space-y-2 max-h-56 overflow-y-auto pr-1">
+              <div class="space-y-2 max-h-[320px] overflow-y-auto pr-1 pb-1">
                 ${analytics.pinkExpiryAlarms.slice(0, 6).map(function (pk) {
                   var isApotek = pk.locationType === 'APOTEK_MITRA';
                   return `
-                    <div class="p-2.5 rounded-lg bg-surface-container-lowest border border-border-subtle flex items-center justify-between gap-2">
-                      <div>
-                        <div class="flex items-center gap-1.5">
-                          <span class="badge ${isApotek ? 'badge-warning' : 'badge-danger'}">
+                    <div class="p-2.5 rounded-lg bg-surface-container-lowest border border-border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                          <span class="badge ${isApotek ? 'badge-warning' : 'badge-danger'} whitespace-nowrap">
                             ${isApotek ? 'MITRA APOTEK' : 'GUDANG UTAMA'}
                           </span>
                           <span class="font-bold text-xs text-on-surface">${pk.locationName}</span>
@@ -316,7 +316,7 @@
                       </div>
                       <button
                         type="button"
-                        class="btn-pink-alarm-notify px-2.5 py-1.5 rounded-lg bg-surface-container-low hover:bg-primary hover:text-white text-on-surface text-[11px] font-semibold cursor-pointer border border-border-subtle shrink-0 transition-colors"
+                        class="btn-pink-alarm-notify px-2.5 py-1.5 rounded-lg bg-surface-container-low hover:bg-primary hover:text-white text-on-surface text-[11px] font-semibold cursor-pointer border border-border-subtle shrink-0 whitespace-nowrap self-start sm:self-center transition-colors"
                         data-location-type="${window.ArbaUtils.escapeHtml(pk.locationType || '')}"
                         data-outlet-id="${window.ArbaUtils.escapeHtml(pk.outletId || '')}"
                         data-sku="${window.ArbaUtils.escapeHtml(pk.sku || '')}"
@@ -336,7 +336,7 @@
         </div>
 
         <!-- Section 2B: Produktivitas Tim Sales Lapangan & Perputaran Stok Produk (Sesuai Kebutuhan Tantangan ARB-02) -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
           <!-- Panel Kiri (7 Kolom): Leaderboard Produktivitas & Target Tim Sales -->
           <div class="lg:col-span-7 bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col gap-3">
             <div class="flex items-center justify-between">
@@ -373,7 +373,7 @@
                       <tr class="hover:bg-surface-container-low/50 transition-colors">
                         <td class="px-3 py-2.5">
                           <div class="font-semibold text-on-surface">${rep.name}</div>
-                          <div class="text-[11px] text-on-surface-variant">${rep.area} · ${rep.id}</div>
+                          <div class="text-[11px] text-on-surface-variant">${rep.area} · <span class="whitespace-nowrap">${rep.id}</span></div>
                         </td>
                         <td class="px-3 py-2.5 text-center font-mono font-semibold">
                           ${rep.visitsToday} / ${rep.dailyVisitTarget}
@@ -419,9 +419,9 @@
                   var barWidth = Math.min(100, Math.round((st.daysOfCover / 60) * 100));
                   return `
                     <div class="p-2.5 rounded-lg bg-surface-container-low/60 border border-border-subtle/40">
-                      <div class="flex items-center justify-between text-xs mb-1">
-                        <span class="font-semibold text-on-surface truncate max-w-[200px]">${st.name}</span>
-                        <span class="font-mono font-bold ${isCritical ? 'text-rose-600' : 'text-primary'}">
+                      <div class="flex items-center justify-between gap-2 text-xs mb-1">
+                        <span class="font-semibold text-on-surface truncate min-w-0 flex-1">${st.name}</span>
+                        <span class="font-mono font-bold shrink-0 whitespace-nowrap ${isCritical ? 'text-rose-600' : 'text-primary'}">
                           ${st.stock} unit · ~${st.daysOfCover} hari
                         </span>
                       </div>
@@ -441,7 +441,7 @@
         </div>
 
         <!-- Section 2C: Proyeksi Kebutuhan Produksi & Evaluasi Perputaran Stok Konsinyasi -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
           <!-- Kiri (7 Kolom): Analisis Permintaan Pasar & Proyeksi Produksi -->
           <div class="lg:col-span-7 bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col gap-3">
             <div class="flex items-center justify-between">
@@ -476,7 +476,7 @@
                           <div class="text-[11px] text-on-surface-variant">${pf.sku} · Volume: ${pf.consumptionNote}</div>
                         </td>
                         <td class="px-3 py-2.5">
-                          <span class="px-2 py-0.5 rounded bg-surface-container text-[11px] font-semibold text-on-surface">${pf.division}</span>
+                          <span class="inline-block whitespace-nowrap px-2 py-0.5 rounded bg-surface-container text-[11px] font-semibold text-on-surface">${pf.division}</span>
                         </td>
                         <td class="px-3 py-2.5 text-right font-mono font-bold text-primary">${window.ArbaUtils.formatNumber(pf.soldMonth)} unit</td>
                         <td class="px-3 py-2.5 text-right font-mono font-semibold">${window.ArbaUtils.formatNumber(pf.forecastUnits)} unit</td>
@@ -500,18 +500,18 @@
               <h2 class="font-title-sm text-title-sm text-on-surface font-bold mb-2">
                 Daftar Inventaris Konsinyasi Berperputaran Lambat (Slow-Moving Inventory)
               </h2>
-              <div class="space-y-2 max-h-72 overflow-y-auto pr-1">
+              <div class="space-y-2 max-h-[420px] overflow-y-auto pr-1 pb-1">
                 ${analytics.outletSlowMoving.slice(0, 6).map(function (sm) {
                   return `
-                    <div class="p-2.5 rounded-lg bg-surface-container-low/70 border border-border-subtle/50 flex items-center justify-between gap-2 text-xs">
-                      <div>
+                    <div class="p-2.5 rounded-lg bg-surface-container-low/70 border border-border-subtle/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                      <div class="min-w-0 flex-1">
                         <div class="font-bold text-on-surface">${sm.outletName} (${sm.city})</div>
                         <div class="text-[11px] text-on-surface-variant">${sm.productName} · Kuota: ${sm.consignedQty}, Terjual: <b>${sm.soldQty}</b>, Saldo: <b>${sm.remainingQty} unit</b></div>
                         <div class="text-[10px] text-rose-600 font-semibold">Durasi Penyimpanan: ${sm.daysInOutlet} hari · PIC Sales: ${sm.salesRep}</div>
                       </div>
                       <button
                         type="button"
-                        class="btn-slow-moving-rotate px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-surface-container-lowest hover:bg-primary hover:text-white text-on-surface shrink-0 cursor-pointer border border-border-subtle transition-colors"
+                        class="btn-slow-moving-rotate px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-surface-container-lowest hover:bg-primary hover:text-white text-on-surface shrink-0 whitespace-nowrap self-start sm:self-center cursor-pointer border border-border-subtle transition-colors"
                         data-outlet="${window.ArbaUtils.escapeHtml(sm.outletName)}"
                         data-product="${window.ArbaUtils.escapeHtml(sm.productName)}"
                         data-sales="${window.ArbaUtils.escapeHtml(sm.salesRep)}"
@@ -528,7 +528,7 @@
         </div>
 
         <!-- Section 2D: Radar Apotek Dingin (Churn Alert) & Umur Piutang (AR Aging) + Kontrol CDOB -->
-        <div id="sec-exec-churn-aging" class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg">
+        <div id="sec-exec-churn-aging" class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
           <!-- Kiri (7 Kolom): Radar Apotek Dingin (Churn Alert - Ide 3) -->
           <div class="lg:col-span-7 bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col gap-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -611,7 +611,7 @@
                   <span class="text-on-surface-variant font-semibold">Total Piutang Berjalan</span>
                   <span class="font-mono font-bold text-sm text-on-surface">${window.ArbaUtils.formatRupiah((analytics.arAging && analytics.arAging.totalReceivables) || 0)}</span>
                 </div>
-                <div class="grid grid-cols-3 gap-2 text-center">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
                   <div class="p-2 rounded-lg bg-emerald-50 border border-emerald-200/70">
                     <div class="text-[10px] font-bold text-emerald-800">0–30 Hari</div>
                     <div class="font-mono font-bold text-[11px] text-emerald-900 mt-0.5">${window.ArbaUtils.formatRupiah((analytics.arAging && analytics.arAging.d0_30) || 0)}</div>
@@ -1218,7 +1218,7 @@
               </div>
             </div>
 
-            <div class="grid grid-cols-3 gap-3 text-center">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
               <div class="p-3 bg-slate-50 rounded-lg border border-slate-200">
                 <span class="text-[11px] text-slate-500 uppercase font-semibold">Total Omset</span>
                 <div class="text-lg font-bold text-teal-700">${window.ArbaUtils.formatRupiah(analytics.revenueMonth)}</div>

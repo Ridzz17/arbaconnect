@@ -1,72 +1,167 @@
-/* ArbaConnect ERP - Print Stylesheet */
+/* ArbaConnect ERP - Context-Aware Print Stylesheet */
 
 @media print {
-  /* Hide non-printable app shell elements */
+  /* Hide non-printable app shell & floating widgets */
   .app-header,
   .app-sidebar,
   .app-footer,
   .sidebar-backdrop,
   .toast-popup,
+  .arba-copilot-fab,
+  .arba-copilot-drawer,
+  .pwa-install-banner,
+  .global-sync-banner,
+  .arba-info-btn,
   .no-print,
+  .print-hide,
+  .modal-footer,
   button:not(.allow-print) {
     display: none !important;
   }
 
-  /* Reset layout constraints for paper */
-  html, body {
+  /* Reset layout constraints for clean paper output */
+  html,
+  body {
     background: #ffffff !important;
     color: #000000 !important;
-    font-size: 11pt !important;
+    font-size: 10pt !important;
     margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .app-wrapper {
+    background: #ffffff !important;
+    overflow: visible !important;
   }
 
   .app-content-wrapper {
     padding-left: 0 !important;
     padding-top: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
   }
 
   .main-view-container {
     padding: 0 !important;
+    min-height: auto !important;
+    overflow: visible !important;
   }
 
-  /* When modal is open during print, display only modal content */
+  /* Context-aware Modal Printing: hide background app completely, print ONLY modal content */
+  body.has-open-modal .app-wrapper,
+  body:has(#active-modal-overlay) .app-wrapper {
+    display: none !important;
+  }
+
+  body.has-open-modal #modal-container,
+  body:has(#active-modal-overlay) #modal-container {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
   .modal-overlay {
     position: static !important;
+    inset: auto !important;
     background: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
     padding: 0 !important;
+    margin: 0 !important;
     display: block !important;
+    width: 100% !important;
   }
 
-  .modal-dialog {
+  .modal-dialog,
+  .modal-dialog.max-w-xl,
+  .modal-dialog.max-w-2xl,
+  .modal-dialog.max-w-3xl,
+  .modal-dialog.max-w-4xl,
+  .modal-dialog-xl,
+  .modal-card {
     box-shadow: none !important;
     border: none !important;
+    border-radius: 0 !important;
+    width: 100% !important;
     max-width: 100% !important;
     max-height: none !important;
     overflow: visible !important;
     display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    animation: none !important;
   }
 
-  .modal-header,
-  .modal-footer {
+  .modal-header {
+    display: flex !important;
+    padding: 0 0 8pt 0 !important;
+    margin-bottom: 10pt !important;
+    border-bottom: 1.5pt solid #1e293b !important;
+    background: #ffffff !important;
+  }
+
+  .modal-header button,
+  .modal-header .icon-btn {
     display: none !important;
   }
 
   .modal-body {
     padding: 0 !important;
+    overflow: visible !important;
+    max-height: none !important;
+  }
+
+  /* Expand scrollable containers so no data is clipped on paper */
+  .overflow-y-auto,
+  .overflow-x-auto,
+  .overflow-hidden,
+  .max-h-44,
+  .max-h-52,
+  .max-h-56,
+  .max-h-64,
+  .max-h-72,
+  [class*="max-h-"] {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+
+  /* Clean pagination breaks */
+  tr,
+  .kpi-card,
+  .card {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   /* Table borders in print */
   table {
     border-collapse: collapse !important;
     width: 100% !important;
+    min-width: 0 !important;
+    font-size: 8.5pt !important;
   }
 
-  th, td {
-    border: 1px solid #999999 !important;
-    padding: 4px 8px !important;
+  th,
+  td {
+    border: 1px solid #94a3b8 !important;
+    padding: 4px 6px !important;
     color: #000000 !important;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  /* Hide interactive search/filter inputs in print */
+  input[type="search"],
+  .header-search {
+    display: none !important;
   }
 
   /* Thermal Receipt Specific Print Styling */

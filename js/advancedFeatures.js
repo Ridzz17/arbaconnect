@@ -1557,30 +1557,30 @@
       var isQuarantined = Boolean(prod.quarantined);
 
       var modalHtml = `
-        <div class="modal-dialog modal-dialog-xl">
+        <div class="modal-dialog max-w-4xl">
           <div class="modal-header">
-            <div class="flex items-center gap-3">
+            <div class="flex items-start gap-3 flex-1 min-w-0">
               <div class="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
                 <span class="material-symbols-outlined text-[22px]">gpp_maybe</span>
               </div>
-              <div>
+              <div class="min-w-0">
                 <h3 class="modal-title">Pelacakan &amp; Penarikan Batch CDOB (1-Klik Batch Recall BPOM)</h3>
-                <p class="modal-subtitle">Telusuri seluruh apotek penerima batch tertentu, kirim notifikasi penarikan WhatsApp, &amp; kunci stok karantina gudang</p>
+                <p class="text-xs text-on-surface-variant mt-0.5">Telusuri seluruh apotek penerima batch tertentu, kirim notifikasi penarikan WhatsApp, &amp; kunci stok karantina gudang</p>
               </div>
             </div>
-            <button id="recall-modal-close" type="button" class="icon-btn" aria-label="Tutup">
+            <button id="recall-modal-close" type="button" class="icon-btn shrink-0" aria-label="Tutup">
               <span class="material-symbols-outlined text-[20px]">close</span>
             </button>
           </div>
 
           <div class="modal-body flex flex-col gap-4">
             <!-- Pemilih SKU / Nomor Batch -->
-            <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 p-3.5 rounded-xl bg-surface-container-low border border-border-subtle">
-              <div class="flex-1">
+            <div class="no-print flex flex-col sm:flex-row sm:items-end justify-between gap-3 p-3.5 rounded-xl bg-surface-container-low border border-border-subtle">
+              <div class="flex-1 min-w-0">
                 <label for="recall-sku-select" class="block text-[11px] font-bold uppercase tracking-wider text-on-surface-variant mb-1">
                   Pilih Produk &amp; Nomor Batch Produksi untuk Dilacak
                 </label>
-                <select id="recall-sku-select" class="form-control text-xs font-semibold">
+                <select id="recall-sku-select" class="form-select w-full max-w-full text-xs font-semibold">
                   ${products.map(function (p) {
                     var tag = p.quarantined ? ' [DIKARANTINA]' : (p.status === 'critical-expiry' ? ' [KRITIS <30 HARI]' : '');
                     return `<option value="${window.ArbaUtils.escapeHtml(p.sku)}" ${p.sku === prod.sku ? 'selected' : ''}>${window.ArbaUtils.escapeHtml(p.activeBatch)} — ${window.ArbaUtils.escapeHtml(p.name)} (${window.ArbaUtils.escapeHtml(p.nieBpom || 'BPOM')})${tag}</option>`;
@@ -1590,7 +1590,7 @@
               <button
                 id="btn-exec-quarantine-batch"
                 type="button"
-                class="px-4 py-2.5 rounded-lg ${isQuarantined ? 'bg-surface-container text-on-surface-variant' : 'bg-rose-600 hover:bg-rose-700 text-white'} text-xs font-bold flex items-center gap-1.5 cursor-pointer border-0 shrink-0 shadow-xs"
+                class="px-4 py-2.5 rounded-lg ${isQuarantined ? 'bg-surface-container text-on-surface-variant' : 'bg-rose-600 hover:bg-rose-700 text-white'} text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border-0 shrink-0 whitespace-nowrap shadow-xs"
                 ${isQuarantined ? 'disabled' : ''}
               >
                 <span class="material-symbols-outlined text-[16px]">${isQuarantined ? 'lock' : 'block'}</span>
@@ -1599,11 +1599,11 @@
             </div>
 
             <!-- Ringkasan Keterlacakan Batch -->
-            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div class="p-3 rounded-xl border border-border-subtle bg-surface-container-lowest">
                 <div class="text-[10px] uppercase font-bold text-on-surface-variant">NIE BPOM &amp; Halal</div>
                 <div class="text-xs font-mono font-bold text-primary mt-1">${window.ArbaUtils.escapeHtml(prod.nieBpom || '-')}</div>
-                <div class="text-[10px] font-mono text-on-surface-variant mt-0.5">${window.ArbaUtils.escapeHtml(prod.noHalal || '-')}</div>
+                <div class="text-[10px] font-mono text-on-surface-variant mt-0.5 break-all">${window.ArbaUtils.escapeHtml(prod.noHalal || '-')}</div>
               </div>
               <div class="p-3 rounded-xl border border-border-subtle bg-surface-container-lowest">
                 <div class="text-[10px] uppercase font-bold text-on-surface-variant">Sisa Stok Gudang Kartasura</div>
@@ -1642,7 +1642,7 @@
                         <th>Apoteker (APA)</th>
                         <th class="text-right">Qty Diterima</th>
                         <th>Nomor Faktur</th>
-                        <th class="text-right">Aksi Penarikan</th>
+                        <th class="text-right no-print">Aksi Penarikan</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1668,8 +1668,8 @@
                             <td>${window.ArbaUtils.escapeHtml(ao.picName)}</td>
                             <td class="text-right font-bold text-rose-600">${ao.totalQty} unit</td>
                             <td class="font-mono text-[11px]">${ao.invoices.map(function (iv) { return window.ArbaUtils.escapeHtml(iv.orderId); }).join(', ')}</td>
-                            <td class="text-right">
-                              <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold no-underline">
+                            <td class="text-right no-print">
+                              <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold no-underline whitespace-nowrap">
                                 <span class="material-symbols-outlined text-[14px]">send</span>
                                 <span>WA Recall APA</span>
                               </a>

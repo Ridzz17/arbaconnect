@@ -2915,6 +2915,39 @@ function applyMutationOnCentralState(state, mutation, callerUser) {
       break;
     }
 
+    case 'ADD_DRIVER_MANIFEST': {
+      const m = p.manifest || {};
+      const plate = String(m.vehiclePlate || '').trim();
+      const driver = String(m.driverName || '').trim();
+      const routeArea = String(m.routeArea || '').trim();
+      if (!plate || !driver || !routeArea) break;
+      if (!Array.isArray(state.driverManifests)) state.driverManifests = [];
+      const exists = state.driverManifests.some((x) =>
+        String(x.vehiclePlate || '').toLowerCase() === plate.toLowerCase() &&
+        String(x.driverName || '').toLowerCase() === driver.toLowerCase()
+      );
+      if (!exists) {
+        const cleanManifest = {
+          id: String(m.id || ('FLT-' + Date.now())),
+          driverName: driver,
+          vehiclePlate: plate,
+          routeArea: routeArea,
+          wave: String(m.wave || 'Wave 1 (08:00 - 12:00 WIB)').trim(),
+          totalOutlets: Number(m.totalOutlets) || (Array.isArray(m.orders) ? m.orders.length : 0),
+          orders: Array.isArray(m.orders) ? m.orders : []
+        };
+        state.driverManifests.push(cleanManifest);
+        recordServerAuditLog(state, {
+          action: 'ADD_DRIVER_MANIFEST',
+          actor: (callerUser && callerUser.name) || 'Admin Logistik',
+          actorRole: (callerUser && callerUser.title) || 'Operasional',
+          docRef: plate,
+          details: `Armada pengiriman baru ditambahkan: ${plate} — Driver ${driver} (Rute: ${routeArea})`
+        });
+      }
+      break;
+    }
+
     case 'ADD_OUTLET': {
       if (p.outlet && !state.outlets.some((o) => o.id === p.outlet.id)) {
         state.outlets = [p.outlet, ...state.outlets];
@@ -3607,7 +3640,7 @@ const ROLE_ALLOWED_MUTATIONS = {
   'executive': new Set([
     'SUBMIT_ORDER', 'LOG_VISIT', 'APPROVE_ORDER', 'APPROVE_EXPIRY_OVERRIDE', 'BATCH_APPROVE_ORDERS', 'REJECT_ORDER',
     'ADD_INBOUND_BATCH', 'ADJUST_STOCK', 'QUARANTINE_BATCH', 'SUBSTITUTE_BATCH', 'ADJUST_ORDER_QTY',
-    'CREATE_SUPPLIER_PO', 'SCHEDULE_VISIT', 'MARK_DELIVERED', 'ADD_OUTLET',
+    'CREATE_SUPPLIER_PO', 'SCHEDULE_VISIT', 'MARK_DELIVERED', 'ADD_DRIVER_MANIFEST', 'ADD_OUTLET',
     'RECORD_WAREHOUSE_LOAD', 'RECONCILE_LOADING', 'IMPORT_OUTLETS', 'IMPORT_PRODUCTS',
     'REBALANCE_CONSIGNMENT', 'BATCH_REBALANCE_CONSIGNMENT', 'RESOLVE_EXPIRY_ALARM',
     'UPDATE_OUTLET_CREDIT_POLICY', 'SUBMIT_RETURN', 'VERIFY_RETURN', 'DESTROY_RETURN_BAP', 'RECORD_COLLECTION',
@@ -3616,13 +3649,13 @@ const ROLE_ALLOWED_MUTATIONS = {
   'inventory': new Set([
     'ADD_INBOUND_BATCH', 'ADJUST_STOCK', 'QUARANTINE_BATCH', 'SUBSTITUTE_BATCH', 'ADJUST_ORDER_QTY',
     'CREATE_SUPPLIER_PO', 'RECORD_WAREHOUSE_LOAD', 'RECONCILE_LOADING', 'IMPORT_PRODUCTS',
-    'APPROVE_ORDER', 'APPROVE_EXPIRY_OVERRIDE', 'BATCH_APPROVE_ORDERS', 'MARK_DELIVERED', 'REBALANCE_CONSIGNMENT',
+    'APPROVE_ORDER', 'APPROVE_EXPIRY_OVERRIDE', 'BATCH_APPROVE_ORDERS', 'MARK_DELIVERED', 'ADD_DRIVER_MANIFEST', 'REBALANCE_CONSIGNMENT',
     'BATCH_REBALANCE_CONSIGNMENT', 'RESOLVE_EXPIRY_ALARM', 'SUBMIT_RETURN', 'VERIFY_RETURN', 'DESTROY_RETURN_BAP',
     'UPDATE_USER', 'CHANGE_USER_PASSWORD'
   ]),
   'sales-ops': new Set([
     'APPROVE_ORDER', 'APPROVE_EXPIRY_OVERRIDE', 'BATCH_APPROVE_ORDERS', 'REJECT_ORDER', 'SUBSTITUTE_BATCH',
-    'ADJUST_ORDER_QTY', 'MARK_DELIVERED', 'ADD_OUTLET', 'SCHEDULE_VISIT',
+    'ADJUST_ORDER_QTY', 'MARK_DELIVERED', 'ADD_DRIVER_MANIFEST', 'ADD_OUTLET', 'SCHEDULE_VISIT',
     'IMPORT_OUTLETS', 'UPDATE_OUTLET_CREDIT_POLICY', 'REBALANCE_CONSIGNMENT',
     'BATCH_REBALANCE_CONSIGNMENT', 'RESOLVE_EXPIRY_ALARM', 'SUBMIT_ORDER', 'LOG_VISIT',
     'SUBMIT_RETURN', 'VERIFY_RETURN', 'RECORD_COLLECTION',

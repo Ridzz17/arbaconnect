@@ -568,12 +568,12 @@
               return `
                 <div class="rounded-xl p-4 flex flex-col justify-between gap-3 bg-surface-container-low border border-border-subtle">
                   <div>
-                    <div class="flex items-center justify-between gap-2 mb-2">
-                      <div>
+                    <div class="flex flex-wrap items-start justify-between gap-2 mb-2">
+                      <div class="min-w-0">
                         <div class="font-bold text-sm text-on-surface">${window.ArbaUtils.escapeHtml(ld.salesRep)}</div>
                         <div class="text-[11px] text-on-surface-variant">${window.ArbaUtils.escapeHtml(ld.division)} · ${window.ArbaUtils.escapeHtml(ld.routeArea)}</div>
                       </div>
-                      <span class="badge ${badgeCls}">
+                      <span class="badge ${badgeCls} shrink-0 whitespace-nowrap">
                         ${badgeLabel}
                       </span>
                     </div>
@@ -606,11 +606,11 @@
                     </div>
                   </div>
 
-                  <div class="flex items-center justify-between pt-1 text-xs">
+                  <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                     <span class="text-on-surface-variant">Nilai Penagihan: <b class="text-on-surface">${window.ArbaUtils.formatRupiah(ld.cashCollected)}</b></span>
                     <button
                       type="button"
-                      class="btn-reconcile-load px-2.5 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white text-[11px] font-semibold cursor-pointer border-0"
+                      class="btn-reconcile-load px-2.5 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white text-[11px] font-semibold cursor-pointer border-0 whitespace-nowrap shrink-0"
                       data-load-id="${ld.id}"
                     >
                       ${hasDiscrepancy ? 'Rekonsiliasi Selisih Fisik' : 'Verifikasi Pengembalian'}

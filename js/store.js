@@ -1328,6 +1328,50 @@ window.ArbaStore = (function() {
     syncMutationToServer('MARK_DELIVERED', { orderId, driverName }, `POD Pengiriman #${orderId} (${driverName})`);
   }
 
+  function addDriverManifest(payload) {
+    const plate = String((payload && payload.vehiclePlate) || '').trim();
+    const driver = String((payload && payload.driverName) || '').trim();
+    const routeArea = String((payload && payload.routeArea) || '').trim();
+    const wave = String((payload && payload.wave) || 'Wave 1 (08:00 - 12:00 WIB)').trim();
+    if (!plate || !driver || !routeArea) {
+      showToast('Lengkapi Nomor Plat/Kendaraan, Nama Driver, dan Rute Pengiriman.', 'warning');
+      return null;
+    }
+    if (!Array.isArray(state.driverManifests)) state.driverManifests = [];
+    const orders = [];
+    if (payload && payload.initialOrderId) {
+      const targetOrder = state.orders.find(o => o.id === payload.initialOrderId || o.clientUuid === payload.initialOrderId);
+      if (targetOrder) {
+        orders.push({
+          orderId: targetOrder.id,
+          outletName: targetOrder.outletName,
+          address: targetOrder.address || targetOrder.city || '-',
+          amount: Number(targetOrder.totalAmount) || 0,
+          delivered: false
+        });
+      }
+    }
+    const manifest = {
+      id: 'FLT-' + Date.now(),
+      driverName: driver,
+      vehiclePlate: plate,
+      routeArea: routeArea,
+      wave: wave,
+      totalOutlets: orders.length,
+      orders: orders
+    };
+    state.driverManifests.push(manifest);
+    recordAuditLog({
+      action: 'ADD_DRIVER_MANIFEST',
+      docRef: plate,
+      details: `Armada pengiriman baru ditambahkan: ${plate} — Driver ${driver} (Rute: ${routeArea})`
+    });
+    showToast(`Armada ${plate} (${driver}) berhasil ditambahkan!`, 'local_shipping');
+    notify();
+    syncMutationToServer('ADD_DRIVER_MANIFEST', { manifest }, `Armada Baru ${plate} (${driver})`);
+    return manifest;
+  }
+
   function addOutlet(newOutlet) {
     const id = `AP-SLO-${168 + state.outlets.length + 1}`;
     const limit = Number(newOutlet.creditLimit) || 10000000;
@@ -3590,6 +3634,7 @@ window.ArbaStore = (function() {
     createSupplierPO,
     scheduleSalesVisit,
     markOrderDelivered,
+    addDriverManifest,
     addOutlet,
     getConsignmentRebalanceRecommendations,
     executeConsignmentRebalance,

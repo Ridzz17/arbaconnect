@@ -1542,7 +1542,7 @@
 
           <div class="flex flex-col gap-2">
             <label class="font-semibold text-on-surface-variant">Pilih Template Pesan Cepat:</label>
-            <div class="grid grid-cols-3 gap-2">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button id="wa-tpl-delivery" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer text-center bg-primary text-white border-primary">
                 Jadwal Kirim
               </button>
@@ -1716,7 +1716,7 @@
 
         <div class="modal-body text-xs">
           <!-- Credit Gauge Summary -->
-          <div class="grid grid-cols-3 gap-3 p-3 bg-surface-container-low rounded-xl text-center">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 bg-surface-container-low rounded-xl text-center">
             <div>
               <span class="text-[11px] text-on-surface-variant block uppercase font-medium">Plafon Disetujui</span>
               <span class="font-bold text-sm text-on-surface font-mono">${window.ArbaUtils.formatRupiah(outlet.creditLimit)}</span>

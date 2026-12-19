@@ -286,14 +286,24 @@
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  id="btn-print-manifests"
-                  class="px-4 py-2 bg-primary text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 shadow-sm hover:bg-primary-container cursor-pointer border-0"
-                >
-                  <span class="material-symbols-outlined text-[16px]">print</span>
-                  <span>Cetak Lembar Manifest Rute</span>
-                </button>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    id="btn-add-fleet-manifest"
+                    class="px-3.5 py-2 bg-secondary text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 shadow-sm hover:bg-secondary-container cursor-pointer border-0 whitespace-nowrap"
+                  >
+                    <span class="material-symbols-outlined text-[16px]">add</span>
+                    <span>Tambah Armada</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-print-manifests"
+                    class="px-4 py-2 bg-primary text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 shadow-sm hover:bg-primary-container cursor-pointer border-0 whitespace-nowrap"
+                  >
+                    <span class="material-symbols-outlined text-[16px]">print</span>
+                    <span>Cetak Lembar Manifest Rute</span>
+                  </button>
+                </div>
               </div>
 
               <div class="grid grid-cols-1 md:grid-cols-2 gap-space-md gap-4">
@@ -301,18 +311,18 @@
                   return `
                     <div class="bg-surface-container-lowest p-space-md rounded-xl shadow-xs border border-border-subtle/50 flex flex-col justify-between p-4">
                       <div>
-                        <div class="flex items-center justify-between pb-3 border-b border-border-subtle/30">
-                          <div>
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-border-subtle/30">
+                          <div class="min-w-0">
                             <div class="flex items-center gap-2">
-                              <span class="material-symbols-outlined text-secondary text-[20px]">directions_car</span>
-                              <h4 class="font-title-sm text-title-sm text-on-surface font-bold text-sm">
-                                ${manifest.vehiclePlate}
+                              <span class="material-symbols-outlined text-secondary text-[20px] shrink-0">directions_car</span>
+                              <h4 class="font-title-sm text-title-sm text-on-surface font-bold text-sm truncate">
+                                ${window.ArbaUtils.escapeHtml(manifest.vehiclePlate)}
                               </h4>
                             </div>
-                            <span class="text-xs text-on-surface-variant">Driver: <b>${manifest.driverName}</b> • ${manifest.wave}</span>
+                            <span class="text-xs text-on-surface-variant">Driver: <b>${window.ArbaUtils.escapeHtml(manifest.driverName)}</b> • ${window.ArbaUtils.escapeHtml(manifest.wave)}</span>
                           </div>
-                          <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-primary/10 text-primary">
-                            ${manifest.routeArea}
+                          <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-primary/10 text-primary self-start sm:self-center shrink-0 whitespace-nowrap">
+                            ${window.ArbaUtils.escapeHtml(manifest.routeArea)}
                           </span>
                         </div>
 
@@ -320,28 +330,32 @@
                           <span class="text-xs uppercase tracking-wider font-semibold text-on-surface-variant block mb-2">
                             Daftar Titik Kirim Outlet:
                           </span>
-                          ${manifest.orders.map(function (ord, oIdx) {
+                          ${(manifest.orders || []).length === 0 ? `
+                            <div class="p-3 rounded-lg bg-surface-container-low border border-border-subtle/30 text-xs text-on-surface-variant text-center">
+                              Armada siap diberangkatkan — belum ada titik kirim outlet yang ditugaskan.
+                            </div>
+                          ` : manifest.orders.map(function (ord, oIdx) {
                             return `
-                              <div class="p-3 rounded-lg bg-surface-container-low border border-border-subtle/30 flex items-center justify-between text-xs mb-2">
-                                <div>
+                              <div class="p-3 rounded-lg bg-surface-container-low border border-border-subtle/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs mb-2">
+                                <div class="min-w-0 flex-1">
                                   <div class="font-bold text-on-surface">${window.ArbaUtils.escapeHtml(ord.outletName)}</div>
                                   <div class="text-slate-500">${window.ArbaUtils.escapeHtml(ord.address)}</div>
                                   <div class="text-[11px] font-mono text-primary font-semibold mt-0.5">
                                     Nilai: ${window.ArbaUtils.formatRupiah(ord.amount)}
                                   </div>
                                 </div>
-                                <div>
+                                <div class="shrink-0 self-start sm:self-center">
                                   ${ord.delivered ? `
-                                    <span class="px-2.5 py-1 rounded-full bg-status-success-bg text-status-success-text font-bold text-[11px] flex items-center gap-1">
+                                    <span class="px-2.5 py-1 rounded-full bg-status-success-bg text-status-success-text font-bold text-[11px] inline-flex items-center gap-1 whitespace-nowrap">
                                       <span class="material-symbols-outlined text-[14px]">check_circle</span>
                                       Terkirim (${ord.deliveredTime})
                                     </span>
                                   ` : `
                                     <button
                                       type="button"
-                                      class="btn-pod-confirm px-3 py-1.5 rounded-lg bg-secondary text-white font-semibold hover:bg-on-secondary-fixed-variant shadow-xs flex items-center gap-1 cursor-pointer active:scale-95 text-[11px] border-0"
+                                      class="btn-pod-confirm px-3 py-1.5 rounded-lg bg-secondary text-white font-semibold hover:bg-on-secondary-fixed-variant shadow-xs inline-flex items-center gap-1 cursor-pointer active:scale-95 text-[11px] border-0 whitespace-nowrap"
                                       data-order-id="${ord.orderId}"
-                                      data-driver-name="${manifest.driverName}"
+                                      data-driver-name="${window.ArbaUtils.escapeHtml(manifest.driverName)}"
                                     >
                                       <span class="material-symbols-outlined text-[14px]">done_all</span>
                                       <span>Konfirmasi POD</span>
@@ -354,7 +368,7 @@
                         </div>
                       </div>
 
-                      <div class="pt-3 border-t border-border-subtle/30 flex items-center justify-between text-xs text-on-surface-variant">
+                      <div class="pt-3 border-t border-border-subtle/30 flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant">
                         <span>Target Penyelesaian: 100% Hari Ini</span>
                         <span class="font-semibold text-primary">Status Armada: Beroperasi di Rute</span>
                       </div>
@@ -871,14 +885,21 @@
               </div>
               <div class="flex flex-col gap-2">
                 ${(appState.ledger || []).slice(0, 3).map(function (entry) {
+                  var rawQty = entry.quantity != null ? Number(entry.quantity) : Number(entry.qty || 0);
+                  var absQty = Math.abs(isNaN(rawQty) ? 0 : rawQty);
+                  var isIn = String(entry.type || '').toUpperCase() === 'MASUK';
+                  var timeRaw = String(entry.timestamp || entry.time || entry.date || '-');
+                  var timeShort = timeRaw.indexOf('•') !== -1 ? timeRaw.split('•')[0].trim() : timeRaw;
+                  var skuLabel = entry.skuName || entry.productName || entry.skuCode || entry.sku || '';
                   return `
-                    <div class="flex items-center justify-between p-2 rounded-lg bg-surface-container-low text-on-surface font-body-sm text-body-sm text-xs">
+                    <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-surface-container-low text-on-surface font-body-sm text-body-sm text-xs">
                       <div class="flex items-center gap-2 min-w-0">
-                        <span class="font-code-table text-code-table font-semibold text-primary font-mono shrink-0">${window.ArbaUtils.escapeHtml(entry.time || entry.date || '-')}</span>
-                        <span class="truncate">${window.ArbaUtils.escapeHtml(entry.type || '')} <b>${entry.qty || 0}</b> ${window.ArbaUtils.escapeHtml(entry.sku || entry.productName || '')}</span>
+                        <span class="font-code-table text-code-table font-semibold text-primary font-mono shrink-0">${window.ArbaUtils.escapeHtml(timeShort)}</span>
+                        <span class="px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${isIn ? 'bg-status-success-bg text-status-success-text' : 'bg-status-warning-bg text-status-warning-text'}">${window.ArbaUtils.escapeHtml(entry.type || 'MUTASI')}</span>
+                        <span class="truncate"><b>${absQty}</b> ${window.ArbaUtils.escapeHtml(skuLabel)}</span>
                       </div>
-                      <span class="font-label-sm text-label-sm px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-semibold text-[10px] shrink-0">
-                        ${window.ArbaUtils.escapeHtml(entry.batch || entry.ref || '-')}
+                      <span class="font-label-sm text-label-sm px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-semibold text-[10px] shrink-0 whitespace-nowrap">
+                        ${window.ArbaUtils.escapeHtml(entry.batch || entry.docRef || '-')}
                       </span>
                     </div>
                   `;
@@ -910,27 +931,39 @@
                   ${(appState.driverManifests || []).length} Armada
                 </span>
               </div>
-              <div class="grid grid-cols-2 gap-space-sm gap-2 mb-3 text-xs">
-                ${(appState.driverManifests || []).slice(0, 2).map(function (m) {
-                  var cnt = (m.orderIds && m.orderIds.length) || 0;
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-space-sm gap-2 mb-3 text-xs">
+                ${(appState.driverManifests || []).map(function (m) {
+                  var cnt = Array.isArray(m.orders) ? m.orders.length : ((m.orderIds && m.orderIds.length) || 0);
+                  var deliveredCnt = Array.isArray(m.orders) ? m.orders.filter(function (o) { return o.delivered; }).length : 0;
                   return `
-                    <div class="p-space-sm p-2.5 bg-surface-container-low rounded-lg border border-border-subtle/30">
-                      <span class="font-label-sm text-label-sm text-on-surface-variant block text-[11px] truncate">
-                        ${window.ArbaUtils.escapeHtml(m.vehicle || m.driverName || 'Armada')}
+                    <div class="p-space-sm p-2.5 bg-surface-container-low rounded-lg border border-border-subtle/30 min-w-0">
+                      <span class="font-label-sm text-label-sm text-on-surface-variant block text-[11px] truncate" title="${window.ArbaUtils.escapeHtml(m.vehiclePlate || m.driverName || '')}">
+                        ${window.ArbaUtils.escapeHtml(m.vehiclePlate || m.vehicle || m.driverName || 'Armada')}
                       </span>
-                      <span class="font-headline-md text-headline-md font-bold text-on-surface text-lg">${cnt} Order</span>
+                      <div class="flex items-baseline justify-between gap-1 mt-0.5">
+                        <span class="font-headline-md text-headline-md font-bold text-on-surface text-lg">${cnt} Order</span>
+                        <span class="text-[10px] text-on-surface-variant truncate">${window.ArbaUtils.escapeHtml(m.driverName || '')}</span>
+                      </div>
                       <span class="font-body-sm text-body-sm text-primary font-semibold block text-[11px] truncate">
-                        ${window.ArbaUtils.escapeHtml(m.route || m.status || '-')}
+                        ${window.ArbaUtils.escapeHtml(m.routeArea || m.route || m.status || '-')} (${deliveredCnt}/${cnt} selesai)
                       </span>
                     </div>
                   `;
                 }).join('')}
               </div>
             </div>
-            <div class="flex items-center justify-end gap-space-sm pt-2 border-t border-border-subtle/30 text-xs">
+            <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border-subtle/30 text-xs">
+              <button
+                id="btn-add-fleet-card"
+                class="px-3 py-2 bg-surface-container-low hover:bg-surface-container text-on-surface border border-border-subtle rounded-lg flex items-center gap-1 transition-all cursor-pointer font-semibold text-xs whitespace-nowrap"
+                type="button"
+              >
+                <span class="material-symbols-outlined text-[16px]">add</span>
+                <span>Tambah Armada</span>
+              </button>
               <button
                 id="btn-manifest-pwa"
-                class="px-space-md py-2 px-3 bg-secondary text-white hover:bg-secondary-container font-label-md text-label-md rounded-lg flex items-center gap-1.5 transition-all cursor-pointer font-semibold shadow-xs border-0 text-xs"
+                class="px-space-md py-2 px-3 bg-secondary text-white hover:bg-secondary-container font-label-md text-label-md rounded-lg flex items-center gap-1.5 transition-all cursor-pointer font-semibold shadow-xs border-0 text-xs whitespace-nowrap"
                 type="button"
               >
                 <span class="material-symbols-outlined text-[18px]">share_location</span>
@@ -1201,7 +1234,111 @@
     var btnManPwa = container.querySelector('#btn-manifest-pwa');
     if (btnManPwa) {
       btnManPwa.addEventListener('click', function () {
-        window.ArbaApp.showToast('Manifest Driver terkirim ke PWA driver pengiriman (Joko & Hartono)', 'share_location');
+        var manifests = window.ArbaStore.getState().driverManifests || [];
+        var names = manifests.map(function (m) { return String(m.driverName || '').split(' ')[0]; }).filter(Boolean).join(', ');
+        window.ArbaApp.showToast('Manifest Driver terkirim ke PWA driver pengiriman (' + (names || 'Armada') + ')', 'share_location');
+      });
+    }
+
+    // Add Fleet Buttons
+    var btnAddFleetTab = container.querySelector('#btn-add-fleet-manifest');
+    if (btnAddFleetTab) {
+      btnAddFleetTab.addEventListener('click', openAddFleetModal);
+    }
+    var btnAddFleetCard = container.querySelector('#btn-add-fleet-card');
+    if (btnAddFleetCard) {
+      btnAddFleetCard.addEventListener('click', openAddFleetModal);
+    }
+  }
+
+  // Modal: Tambah Armada Pengiriman Baru
+  function openAddFleetModal() {
+    var st = window.ArbaStore.getState();
+    var eligibleOrders = (st.orders || []).filter(function (o) {
+      return o.status === 'APPROVED' || o.status === 'PENDING';
+    });
+    var modalHtml = `
+      <div class="modal-dialog max-w-xl">
+        <div class="modal-header">
+          <div class="flex items-start gap-2.5 flex-1 min-w-0">
+            <span class="material-symbols-outlined text-primary text-[24px] shrink-0">local_shipping</span>
+            <div class="min-w-0">
+              <h3 class="modal-title">Tambah Armada Pengiriman Baru</h3>
+              <p class="text-xs text-on-surface-variant mt-0.5">Daftarkan kendaraan, driver, dan rute distribusi logistik B2B.</p>
+            </div>
+          </div>
+          <button class="icon-btn shrink-0" type="button" onclick="window.ArbaApp.closeModal()" aria-label="Tutup">
+            <span class="material-symbols-outlined text-[20px]">close</span>
+          </button>
+        </div>
+
+        <form id="form-add-fleet" class="modal-body text-xs">
+          <div class="form-grid-2">
+            <div>
+              <label for="fleet-vehicle-plate" class="block font-semibold text-on-surface mb-1">Nomor Plat &amp; Jenis Kendaraan *</label>
+              <input id="fleet-vehicle-plate" type="text" required class="form-input w-full" placeholder="Contoh: AD-1234-XY (GranMax Box)" />
+            </div>
+            <div>
+              <label for="fleet-driver-name" class="block font-semibold text-on-surface mb-1">Nama Driver *</label>
+              <input id="fleet-driver-name" type="text" required class="form-input w-full" placeholder="Contoh: Slamet Riyadi" />
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div>
+              <label for="fleet-route-area" class="block font-semibold text-on-surface mb-1">Wilayah / Rute Pengiriman *</label>
+              <input id="fleet-route-area" type="text" required class="form-input w-full" placeholder="Contoh: Klaten &amp; Boyolali" />
+            </div>
+            <div>
+              <label for="fleet-wave" class="block font-semibold text-on-surface mb-1">Gelombang / Jadwal Kirim</label>
+              <select id="fleet-wave" class="form-select w-full">
+                <option value="Wave 1 (08:00 - 12:00 WIB)">Wave 1 (08:00 - 12:00 WIB)</option>
+                <option value="Wave 2 (13:00 - 17:00 WIB)">Wave 2 (13:00 - 17:00 WIB)</option>
+                <option value="Wave 3 (Ekspres / Sore)">Wave 3 (Ekspres / Sore)</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label for="fleet-initial-order" class="block font-semibold text-on-surface mb-1">Titik Kirim Awal (Opsional)</label>
+            <select id="fleet-initial-order" class="form-select w-full">
+              <option value="">— Tanpa titik kirim awal —</option>
+              ${eligibleOrders.map(function (o) {
+                return `<option value="${window.ArbaUtils.escapeHtml(o.id)}">${window.ArbaUtils.escapeHtml(o.outletName)} (${window.ArbaUtils.escapeHtml(o.city || '-')}) — ${window.ArbaUtils.formatRupiah(o.totalAmount)}</option>`;
+              }).join('')}
+            </select>
+          </div>
+
+          <div class="modal-footer" style="padding: 0.75rem 0 0 0; border-top: 1px solid var(--color-border-subtle);">
+            <button type="button" class="btn btn-outline" onclick="window.ArbaApp.closeModal()">Batal</button>
+            <button type="submit" class="btn btn-primary">
+              <span class="material-symbols-outlined text-[16px]">save</span>
+              <span>Simpan Armada</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    `;
+    window.ArbaApp.openModal(modalHtml);
+    var form = document.getElementById('form-add-fleet');
+    if (form) {
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var plate = (document.getElementById('fleet-vehicle-plate') || {}).value || '';
+        var driver = (document.getElementById('fleet-driver-name') || {}).value || '';
+        var routeArea = (document.getElementById('fleet-route-area') || {}).value || '';
+        var wave = (document.getElementById('fleet-wave') || {}).value || 'Wave 1 (08:00 - 12:00 WIB)';
+        var initialOrderId = (document.getElementById('fleet-initial-order') || {}).value || '';
+        var created = window.ArbaStore.addDriverManifest({
+          vehiclePlate: plate,
+          driverName: driver,
+          routeArea: routeArea,
+          wave: wave,
+          initialOrderId: initialOrderId
+        });
+        if (created) {
+          window.ArbaApp.closeModal();
+        }
       });
     }
   }

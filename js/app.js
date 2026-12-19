@@ -13,7 +13,7 @@
       if (typeof window !== 'undefined' && 'caches' in window) {
         window.caches.keys().then(function (keys) {
           keys.forEach(function (k) {
-            if (k.indexOf('arbaconnect-pwa-') === 0 && k !== 'arbaconnect-pwa-v44') {
+            if (k.indexOf('arbaconnect-pwa-') === 0 && k !== 'arbaconnect-pwa-v45') {
               window.caches.delete(k);
             }
           });
@@ -931,6 +931,9 @@
           ${html}
         </div>
       `;
+      if (document.body) {
+        document.body.classList.add('has-open-modal');
+      }
 
       var overlay = document.getElementById('active-modal-overlay');
       if (overlay) {
@@ -947,6 +950,9 @@
       var container = document.getElementById('modal-container');
       if (container) {
         container.innerHTML = '';
+      }
+      if (document.body) {
+        document.body.classList.remove('has-open-modal');
       }
     },
 
