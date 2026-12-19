@@ -660,6 +660,7 @@ window.ArbaOfflineSync = (function () {
     if (isStandaloneApp()) {
       if (headerBtn) headerBtn.classList.add('hidden');
       if (banner) banner.classList.add('hidden');
+      if (document.body) document.body.classList.remove('has-pwa-banner');
       return;
     }
 
@@ -684,8 +685,10 @@ window.ArbaOfflineSync = (function () {
 
       if (activePrompt && !dismissedRecently) {
         banner.classList.remove('hidden');
+        if (document.body) document.body.classList.add('has-pwa-banner');
       } else {
         banner.classList.add('hidden');
+        if (document.body) document.body.classList.remove('has-pwa-banner');
       }
     }
   }
@@ -735,6 +738,7 @@ window.ArbaOfflineSync = (function () {
       bannerDismissBtn.addEventListener('click', () => {
         const banner = document.getElementById('pwa-mobile-install-banner');
         if (banner) banner.classList.add('hidden');
+        if (document.body) document.body.classList.remove('has-pwa-banner');
         try {
           localStorage.setItem(PWA_BANNER_DISMISSED_KEY, String(Date.now()));
         } catch (e) {}

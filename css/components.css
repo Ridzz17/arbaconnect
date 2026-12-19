@@ -563,7 +563,12 @@
   }
 
   .main-view-container {
-    padding: 0.75rem !important;
+    padding: calc(56px + 0.75rem) 0.75rem 0.75rem 0.75rem !important;
+  }
+
+  body.has-pwa-banner .main-view-container,
+  body:has(.pwa-install-banner:not(.hidden)) .main-view-container {
+    padding-bottom: 5.5rem !important;
   }
 
   .main-view-container table {
@@ -852,21 +857,31 @@
   cursor: not-allowed;
 }
 
+body.has-pwa-banner .arba-copilot-fab,
+body:has(.pwa-install-banner:not(.hidden)) .arba-copilot-fab {
+  bottom: 5.25rem;
+}
+
 @media (max-width: 768px) {
   .arba-copilot-fab {
-    right: 0.85rem;
-    bottom: 0.85rem;
-    padding: 0.6rem 0.85rem;
+    right: 0.75rem;
+    bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+    padding: 0.55rem 0.85rem;
+  }
+
+  body.has-pwa-banner .arba-copilot-fab,
+  body:has(.pwa-install-banner:not(.hidden)) .arba-copilot-fab {
+    bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
   }
 
   .arba-copilot-drawer {
     right: 0.5rem;
     left: 0.5rem;
-    bottom: 0.5rem;
+    bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
     width: auto;
     max-width: none;
-    height: 75vh;
-    max-height: 75vh;
+    height: min(76vh, calc(100dvh - 4.5rem));
+    max-height: calc(100dvh - 4.5rem);
   }
 }
 
