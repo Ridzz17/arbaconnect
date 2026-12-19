@@ -1,0 +1,1 @@
+prompt-to-UI leakage (atau self-narration): LLM cenderung menuliskan ulang requirement dari prompt ke dalam teks UI sebagai "bukti" bahwa permintaannya sudah dipenuhi, padahal UI yang bagus justru menunjukkan lewat perilaku, bukan mengumumkan lewat teks.

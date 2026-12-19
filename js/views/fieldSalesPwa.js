@@ -34,7 +34,9 @@
     gpsCheckedIn: true,
     gpsDistance: 12,
     geofenceReason: '',
-    checkinTime: '10:15 WIB'
+    checkinTime: '10:15 WIB',
+    showEdDetails: false,
+    showRestockDetails: false
   };
 
   function renderFieldSalesPwa(container) {
@@ -87,6 +89,17 @@
     var lastOutletOrder = appState.orders.find(function (o) {
       return (o.outletId === currentOutlet.code || o.outletId === currentOutlet.id) && o.status !== 'REJECTED';
     });
+
+    // Ringkasan konsinyasi, near-ED, piutang & opsi restock terpadu
+    var consignmentItems = currentOutlet.consignmentItems || [];
+    var consignmentSoldUnits = consignmentItems.reduce(function (s, c) { return s + (c.soldQty || 0); }, 0);
+    var nearExpiryItems = consignmentItems.filter(function (c) { return c.nearExpiry; });
+    var hasDebt = (currentOutlet.creditUsed || 0) > 0;
+    var hasSuggested = Boolean(suggestedOrder && suggestedOrder.items && suggestedOrder.items.length > 0);
+    var soldConsignmentCount = consignmentItems.filter(function (ci) {
+      return (ci.soldQty || 0) > 0 && products.some(function (p) { return p.sku === ci.sku && p.stock > 0; });
+    }).length;
+    var canRepeatRestock = soldConsignmentCount > 0 || Boolean(lastOutletOrder && lastOutletOrder.items && lastOutletOrder.items.length > 0);
 
     // Filter products
     var filteredProducts = products.filter(function (prod) {
@@ -418,96 +431,158 @@
                   `;
                 })()}
 
-                <!-- Ringkasan Stok Titipan di Apotek Ini & Alarm Pink Expired -->
-                ${(currentOutlet.consignmentItems && currentOutlet.consignmentItems.length > 0) ? `
-                  <div class="p-2 rounded-lg text-[11px] space-y-1" style="background:#fdf2f8; border:1px solid #f472b6; color:#831843; margin-top:0.35rem;">
-                    <div class="font-bold flex items-center justify-between">
-                      <span>📦 Saldo Konsinyasi Mitra: ${currentOutlet.consignmentTotalUnits || 0} unit</span>
-                      <span>Terjual: ${currentOutlet.consignmentItems.reduce(function (s, c) { return s + c.soldQty; }, 0)} unit</span>
-                    </div>
-                    ${currentOutlet.consignmentItems.filter(function (c) { return c.nearExpiry; }).map(function (c) {
-                      return `<div class="text-[10px] font-semibold" style="color:#be185d;">ED ${window.ArbaUtils.escapeHtml(c.expiry)}: <b>${window.ArbaUtils.escapeHtml(c.name)}</b> (${c.remainingQty} unit)</div>`;
-                    }).join('')}
+                <!-- 1. Ringkasan Konsinyasi, Piutang & Near-ED (Ringkas & Expandable) -->
+                ${(consignmentItems.length > 0 || hasDebt) ? `
+                  <div class="rounded-lg overflow-hidden bg-white" style="border:1px solid #e2e8f0; border-radius:10px; background:#fff; margin-top:0.5rem;">
+                    ${consignmentItems.length > 0 ? `
+                      <div class="px-3 py-2 flex items-center justify-between text-[11px]" style="color:#475569;">
+                        <span>Titipan <b class="font-mono" style="color:#0f172a;">${currentOutlet.consignmentTotalUnits || 0}</b> unit</span>
+                        <span>Laku <b class="font-mono" style="color:#0f172a;">${consignmentSoldUnits}</b> unit</span>
+                      </div>
+                    ` : ''}
+                    ${hasDebt ? `
+                      <div class="px-3 py-1.5 flex items-center justify-between text-[11px]" style="border-top:${consignmentItems.length > 0 ? '1px solid #f1f5f9' : '0'}; color:#92400e; background:#fffbeb;">
+                        <span>Piutang aktif</span>
+                        <b class="font-mono">${window.ArbaUtils.formatRupiah(currentOutlet.creditUsed)}</b>
+                      </div>
+                    ` : ''}
+                    ${nearExpiryItems.length > 0 ? `
+                      <button
+                        type="button"
+                        id="btn-pwa-toggle-ed-details"
+                        aria-expanded="${state.showEdDetails ? 'true' : 'false'}"
+                        class="w-full px-3 py-1.5 flex items-center justify-between text-[11px] font-semibold cursor-pointer border-0"
+                        style="width:100%; border-top:1px solid #fecdd3; background:#fff1f2; color:#9f1239; text-align:left;"
+                      >
+                        <span class="flex items-center gap-1.5 min-w-0">
+                          <span class="material-symbols-outlined text-[14px] shrink-0" aria-hidden="true">event_busy</span>
+                          <span class="truncate">${nearExpiryItems.length} item mendekati ED${nearExpiryItems.length === 1 ? ' · ' + window.ArbaUtils.escapeHtml(nearExpiryItems[0].expiry) : ''}</span>
+                        </span>
+                        <span class="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">${state.showEdDetails ? 'expand_less' : 'expand_more'}</span>
+                      </button>
+                      ${state.showEdDetails ? `
+                        <div class="px-3 py-2 space-y-1 text-[11px]" style="background:#fffafb; border-top:1px solid #ffe4e6;">
+                          ${nearExpiryItems.map(function (c) {
+                            return `
+                              <div class="flex items-center justify-between gap-2">
+                                <span class="truncate" style="color:#0f172a;">${window.ArbaUtils.escapeHtml(c.name)} <span style="color:#64748b;">(${c.remainingQty})</span></span>
+                                <span class="font-mono text-[10px] shrink-0" style="color:#be123c;">${window.ArbaUtils.escapeHtml(c.expiry)}</span>
+                              </div>
+                            `;
+                          }).join('')}
+                          <div class="pt-1 flex justify-end">
+                            <button
+                              type="button"
+                              id="btn-pwa-ed-return"
+                              class="text-[11px] font-semibold bg-transparent border-0 cursor-pointer p-0"
+                              style="color:#be123c;"
+                            >
+                              Tarik via Retur &rarr;
+                            </button>
+                          </div>
+                        </div>
+                      ` : ''}
+                    ` : ''}
                   </div>
                 ` : ''}
 
-                <!-- Quick Actions: 1-word labels -->
-                <div class="grid grid-cols-3 gap-1.5" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0.35rem; margin-top:0.5rem;">
-                  <button
-                    type="button"
-                    id="btn-pwa-repeat-order"
-                    class="flex items-center justify-center gap-1 py-2 rounded-lg text-[11px] font-semibold cursor-pointer border-0 whitespace-nowrap"
-                    style="background:#e0f2fe; color:#075985; border-radius:8px; padding:0.45rem;"
-                  >
-                    <span class="material-symbols-outlined text-[15px]">sync_saved_locally</span>
-                    <span>Restock</span>
-                  </button>
-                  <button
-                    type="button"
-                    id="btn-pwa-tsp-route"
-                    class="flex items-center justify-center gap-1 py-2 rounded-lg text-[11px] font-bold cursor-pointer border-0 whitespace-nowrap"
-                    style="background:#d1fae5; color:#065f46; border-radius:8px; padding:0.45rem;"
-                  >
-                    <span class="material-symbols-outlined text-[15px]">route</span>
-                    <span>Rute</span>
-                  </button>
+                <!-- 2. Aksi Outlet Terpadu (4 Tombol Bersih & Seragam) -->
+                <div class="grid grid-cols-4 gap-1.5" style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:0.375rem; margin-top:0.5rem;">
                   <button
                     type="button"
                     id="btn-pwa-visit-only"
-                    class="flex items-center justify-center gap-1 py-2 rounded-lg text-[11px] font-semibold cursor-pointer border-0 whitespace-nowrap"
-                    style="background:#f1f5f9; color:#334155; border-radius:8px; padding:0.45rem;"
+                    class="flex flex-col items-center justify-center gap-1 py-2 px-1 text-[11px] font-semibold cursor-pointer"
+                    style="background:#fff; color:#334155; border:1px solid #e2e8f0; border-radius:10px; min-height:54px;"
                   >
-                    <span class="material-symbols-outlined text-[15px]">where_to_vote</span>
-                    <span>Kunjungan</span>
+                    <span class="material-symbols-outlined text-[18px]" style="color:#475569;" aria-hidden="true">where_to_vote</span>
+                    <span class="truncate">Kunjungan</span>
                   </button>
-                </div>
-
-                <!-- Baris Aksi 2: Retur Konsinyasi & Penagihan Piutang Lapangan (Ide 4 & 5) -->
-                <div class="grid grid-cols-2 gap-1.5" style="display:grid; grid-template-columns:1fr 1fr; gap:0.35rem; margin-top:0.35rem;">
                   <button
                     type="button"
                     id="btn-pwa-return-modal"
-                    class="flex items-center justify-center gap-1 py-2 rounded-lg text-[11px] font-bold cursor-pointer border-0 whitespace-nowrap"
-                    style="background:#ffe4e6; color:#9f1239; border-radius:8px; padding:0.5rem;"
+                    aria-label="${nearExpiryItems.length > 0 ? 'Retur (' + nearExpiryItems.length + ' item mendekati ED)' : 'Retur'}"
+                    class="flex flex-col items-center justify-center gap-1 py-2 px-1 text-[11px] font-semibold cursor-pointer relative"
+                    style="background:#fff; color:#334155; border:1px solid ${nearExpiryItems.length > 0 ? '#fecdd3' : '#e2e8f0'}; border-radius:10px; min-height:54px; position:relative;"
                   >
-                    <span class="material-symbols-outlined text-[15px]">assignment_return</span>
-                    <span>Retur CDOB</span>
+                    ${nearExpiryItems.length > 0 ? `<span aria-hidden="true" style="position:absolute; top:6px; right:8px; width:7px; height:7px; border-radius:50%; background:#e11d48;"></span>` : ''}
+                    <span class="material-symbols-outlined text-[18px]" style="color:${nearExpiryItems.length > 0 ? '#be123c' : '#475569'};" aria-hidden="true">assignment_return</span>
+                    <span class="truncate">Retur</span>
                   </button>
                   <button
                     type="button"
                     id="btn-pwa-collection-modal"
-                    class="flex items-center justify-center gap-1 py-2 rounded-lg text-[11px] font-bold cursor-pointer border-0 whitespace-nowrap"
-                    style="background:${(currentOutlet.creditUsed || 0) > 0 ? '#fef3c7' : '#f1f5f9'}; color:${(currentOutlet.creditUsed || 0) > 0 ? '#92400e' : '#475569'}; border-radius:8px; padding:0.5rem;"
+                    aria-label="${hasDebt ? 'Tagih piutang aktif' : 'Tagih'}"
+                    class="flex flex-col items-center justify-center gap-1 py-2 px-1 text-[11px] font-semibold cursor-pointer relative"
+                    style="background:#fff; color:#334155; border:1px solid ${hasDebt ? '#fde68a' : '#e2e8f0'}; border-radius:10px; min-height:54px; position:relative;"
                   >
-                    <span class="material-symbols-outlined text-[15px]">payments</span>
-                    <span>Tagih Piutang${(currentOutlet.creditUsed || 0) > 0 ? '!' : ''}</span>
+                    ${hasDebt ? `<span aria-hidden="true" style="position:absolute; top:6px; right:8px; width:7px; height:7px; border-radius:50%; background:#d97706;"></span>` : ''}
+                    <span class="material-symbols-outlined text-[18px]" style="color:${hasDebt ? '#b45309' : '#475569'};" aria-hidden="true">payments</span>
+                    <span class="truncate">Tagih</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-pwa-tsp-route"
+                    class="flex flex-col items-center justify-center gap-1 py-2 px-1 text-[11px] font-semibold cursor-pointer"
+                    style="background:#fff; color:#334155; border:1px solid #e2e8f0; border-radius:10px; min-height:54px;"
+                  >
+                    <span class="material-symbols-outlined text-[18px]" style="color:#475569;" aria-hidden="true">route</span>
+                    <span class="truncate">Rute</span>
                   </button>
                 </div>
 
-                <!-- Smart Suggested Order Card (Ide 3) -->
-                ${(suggestedOrder && suggestedOrder.items && suggestedOrder.items.length > 0) ? `
-                  <div class="p-2.5 rounded-xl mt-2 space-y-1.5" style="background:#f0fdfa; border:1px solid #99f6e4; color:#0f766e;">
-                    <div class="flex items-center justify-between gap-2">
-                      <div class="font-bold text-[11px] flex items-center gap-1" style="color:#005c55;">
-                        <span class="material-symbols-outlined text-[15px]">auto_awesome</span>
-                        <span>Saran Order Cerdas (${suggestedOrder.items.length} SKU)</span>
-                      </div>
-                      <span class="text-[10px] font-bold font-mono" style="color:#0f766e;">${window.ArbaUtils.formatRupiah(suggestedOrder.totalEstimated)}</span>
+                <!-- 3. Satu Strip Restock Terpadu (Menggabungkan Restock & Saran Order) -->
+                ${hasSuggested ? `
+                  <div class="rounded-lg overflow-hidden" style="background:#f0fdfa; border:1px solid #99f6e4; border-radius:10px; margin-top:0.5rem;">
+                    <div class="px-3 py-2 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        id="btn-pwa-toggle-restock-details"
+                        aria-expanded="${state.showRestockDetails ? 'true' : 'false'}"
+                        class="flex items-center gap-1.5 min-w-0 flex-1 bg-transparent border-0 cursor-pointer p-0"
+                        style="text-align:left;"
+                      >
+                        <div class="min-w-0">
+                          <div class="text-[11px] font-bold flex items-center gap-1" style="color:#0f766e;">
+                            <span>Saran restock</span>
+                            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">${state.showRestockDetails ? 'expand_less' : 'expand_more'}</span>
+                          </div>
+                          <div class="text-[10px] font-mono" style="color:#115e59;">
+                            ${suggestedOrder.items.length} SKU · ${window.ArbaUtils.formatRupiah(suggestedOrder.totalEstimated)}
+                          </div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        id="btn-pwa-apply-suggested"
+                        class="px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer border-0 shrink-0 whitespace-nowrap"
+                        style="background:#005c55; color:#fff; border-radius:8px;"
+                      >
+                        Isi Order
+                      </button>
                     </div>
-                    <div class="text-[10px] leading-snug" style="color:#115e59;">${window.ArbaUtils.escapeHtml(suggestedOrder.summaryReason)}</div>
-                    <div class="flex flex-wrap gap-1">
-                      ${suggestedOrder.items.map(function (it) {
-                        return `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-white border border-teal-200" style="color:#0f172a;">${window.ArbaUtils.escapeHtml(it.name.split(' ').slice(0, 2).join(' '))} <b>x${it.suggestedQty}</b></span>`;
-                      }).join('')}
+                    ${state.showRestockDetails ? `
+                      <div class="px-3 py-2 flex flex-wrap gap-1" style="border-top:1px solid #ccfbf1; background:#ffffff;">
+                        ${suggestedOrder.items.map(function (it) {
+                          return `<span class="px-2 py-0.5 rounded text-[10px] font-medium" style="background:#f8fafc; border:1px solid #e2e8f0; color:#0f172a;">${window.ArbaUtils.escapeHtml(it.name.split(' ').slice(0, 2).join(' '))} <b>&times;${it.suggestedQty}</b></span>`;
+                        }).join('')}
+                      </div>
+                    ` : ''}
+                  </div>
+                ` : canRepeatRestock ? `
+                  <div class="rounded-lg px-3 py-2 flex items-center justify-between gap-2" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; margin-top:0.5rem;">
+                    <div class="min-w-0">
+                      <div class="text-[11px] font-bold" style="color:#0f172a;">Restock ulang</div>
+                      <div class="text-[10px]" style="color:#64748b;">
+                        ${soldConsignmentCount > 0 ? soldConsignmentCount + ' SKU terjual' : 'Sesuai order terakhir'}
+                      </div>
                     </div>
                     <button
                       type="button"
-                      id="btn-pwa-apply-suggested"
-                      class="w-full py-1.5 rounded-lg text-[11px] font-bold cursor-pointer border-0 flex items-center justify-center gap-1"
-                      style="background:#005c55; color:#fff; width:100%;"
+                      id="btn-pwa-repeat-order"
+                      class="px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer border-0 shrink-0 whitespace-nowrap"
+                      style="background:#005c55; color:#fff; border-radius:8px;"
                     >
-                      <span class="material-symbols-outlined text-[14px]">bolt</span>
-                      <span>Terapkan Saran Order ke Keranjang</span>
+                      Isi Order
                     </button>
                   </div>
                 ` : ''}
@@ -641,9 +716,17 @@
                           >
                             -
                           </button>
-                          <span class="w-8 text-center font-bold text-xs font-mono text-slate-900" style="width:28px; text-align:center;">
-                            ${qty}
-                          </span>
+                          <input
+                            type="text"
+                            inputmode="numeric"
+                            pattern="[0-9]*"
+                            class="input-stepper-qty font-bold text-xs font-mono text-slate-900"
+                            style="width:44px; height:36px; text-align:center; background:${isExpiredBlocked || prod.stock === 0 ? '#f8fafc' : '#fff'}; border:1px solid #e2e8f0; border-radius:6px; padding:0 4px; outline:none;"
+                            data-sku="${prod.sku}"
+                            value="${qty}"
+                            aria-label="Kuantitas ${window.ArbaUtils.escapeHtml(prod.name)}"
+                            ${isExpiredBlocked || prod.stock === 0 ? 'disabled' : ''}
+                          />
                           <button
                             type="button"
                             class="btn-stepper-plus w-10 h-10 rounded-md bg-[#005c55] text-white flex items-center justify-center font-bold text-base shadow-2xs hover:bg-teal-800 active:scale-95 cursor-pointer border-0"
@@ -887,7 +970,34 @@
           });
         }
         state.cart = newCart;
-        window.ArbaApp.showToast('Keranjang diisi sesuai barang konsinyasi yang terjual di ' + currentOutlet.name, 'sync_saved_locally');
+        state.activePwaTab = 'order';
+        window.ArbaApp.showToast('Keranjang diisi sesuai barang terjual di ' + currentOutlet.name, 'sync_saved_locally');
+        renderFieldSalesPwa(container);
+      });
+    }
+
+    // Expand/collapse Near-ED detail drawer
+    var btnToggleEd = container.querySelector('#btn-pwa-toggle-ed-details');
+    if (btnToggleEd) {
+      btnToggleEd.addEventListener('click', function () {
+        state.showEdDetails = !state.showEdDetails;
+        renderFieldSalesPwa(container);
+      });
+    }
+
+    // Shortcut from Near-ED list straight to Return modal
+    var btnEdReturn = container.querySelector('#btn-pwa-ed-return');
+    if (btnEdReturn) {
+      btnEdReturn.addEventListener('click', function () {
+        openReturnModal(currentOutlet, products, ctx.currentRep);
+      });
+    }
+
+    // Expand/collapse Suggested Restock SKU chips
+    var btnToggleRestock = container.querySelector('#btn-pwa-toggle-restock-details');
+    if (btnToggleRestock) {
+      btnToggleRestock.addEventListener('click', function () {
+        state.showRestockDetails = !state.showRestockDetails;
         renderFieldSalesPwa(container);
       });
     }
@@ -906,6 +1016,8 @@
       btnTspRoute.addEventListener('click', function () {
         window.ArbaAdvanced.openTspRouteOptimizerModal(ctx.currentRep, function (selectedCode) {
           state.selectedOutletCode = selectedCode;
+          state.showEdDetails = false;
+          state.showRestockDetails = false;
           renderFieldSalesPwa(container);
         });
       });
@@ -1201,7 +1313,7 @@
         });
         state.cart = nextCart;
         state.activePwaTab = 'order';
-        window.ArbaApp.showToast('Saran Order Cerdas (' + ctx.suggestedOrder.items.length + ' SKU) diterapkan ke keranjang!', 'auto_awesome');
+        window.ArbaApp.showToast('Saran restock (' + ctx.suggestedOrder.items.length + ' SKU) masuk ke keranjang', 'auto_awesome');
         renderFieldSalesPwa(container);
       });
     }
@@ -1227,6 +1339,8 @@
     if (outletSelect) {
       outletSelect.addEventListener('change', function (e) {
         state.selectedOutletCode = e.target.value;
+        state.showEdDetails = false;
+        state.showRestockDetails = false;
         renderFieldSalesPwa(container);
       });
     }
@@ -1264,6 +1378,38 @@
           state.cart[sku] = curr - 1;
         } else {
           delete state.cart[sku];
+        }
+        renderFieldSalesPwa(container);
+      });
+    });
+
+    // Steppers Manual Qty Input
+    var qtyInputs = container.querySelectorAll('.input-stepper-qty');
+    qtyInputs.forEach(function (inp) {
+      inp.addEventListener('focus', function () {
+        inp.select();
+      });
+      inp.addEventListener('input', function () {
+        inp.value = inp.value.replace(/\D/g, '');
+      });
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          inp.blur();
+        }
+      });
+      inp.addEventListener('change', function () {
+        var sku = inp.getAttribute('data-sku');
+        var prodQty = products.find(function (p) { return p.sku === sku; });
+        var raw = inp.value.replace(/\D/g, '');
+        var val = raw ? parseInt(raw, 10) : 0;
+        if (!prodQty || val <= 0) {
+          delete state.cart[sku];
+        } else if (val > prodQty.stock) {
+          state.cart[sku] = prodQty.stock;
+          window.ArbaApp.showToast('Stok gudang ' + prodQty.name + ' hanya tersisa ' + prodQty.stock + ' unit', 'inventory_2');
+        } else {
+          state.cart[sku] = val;
         }
         renderFieldSalesPwa(container);
       });

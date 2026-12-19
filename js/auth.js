@@ -393,8 +393,7 @@
             </div>
 
             <!-- Footer Info -->
-            <div style="margin-top:24px; padding-top:14px; border-top:1px solid #f1f5f9; display:flex; align-items:center; justify-content:space-between; font-size:11px; color:#64748b;">
-              <span>🔒 Standar Distribusi CDOB &amp; FEFO</span>
+            <div style="margin-top:24px; padding-top:14px; border-top:1px solid #f1f5f9; display:flex; align-items:center; justify-content:center; font-size:11px; color:#64748b;">
               <span>CV Arba'in Solo Raya</span>
             </div>
           </div>
