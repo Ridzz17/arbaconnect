@@ -595,6 +595,77 @@
   }
 }
 
+@media (max-width: 639px) {
+  .card {
+    padding: 1rem;
+    border-radius: 0.9rem;
+  }
+
+  .kpi-card {
+    padding: 1rem;
+    border-radius: 0.9rem;
+  }
+
+  .kpi-value {
+    font-size: 1.35rem;
+  }
+
+  .main-view-container .p-6 {
+    padding: 1rem;
+  }
+
+  .main-view-container .p-5 {
+    padding: 0.9rem;
+  }
+
+  .main-view-container h1.text-2xl {
+    font-size: 1.25rem;
+    line-height: 1.3;
+  }
+
+  .main-view-container .overflow-x-auto {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .modal-overlay {
+    padding: 0.5rem;
+  }
+
+  .modal-dialog,
+  .modal-card {
+    max-height: 92dvh;
+    border-radius: 0.9rem;
+  }
+
+  .modal-header {
+    padding: 0.8rem 1rem;
+  }
+
+  .modal-body {
+    padding: 0.9rem;
+    gap: 0.75rem;
+  }
+
+  .modal-footer {
+    padding: 0.75rem 0.9rem;
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 480px) {
+  .btn {
+    padding: 0.45rem 0.7rem;
+    font-size: 0.74rem;
+  }
+
+  .btn-lg {
+    padding: 0.55rem 1rem;
+    font-size: 0.82rem;
+  }
+}
+
 /* Layout & color utilities have been moved to css/utilities.css */
 
 /* Floating ArbaCopilot AI Drawer & Widget */
