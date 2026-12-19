@@ -1387,7 +1387,8 @@
               </div>
             </div>
 
-            <table class="w-full text-xs text-left border-collapse border border-slate-300">
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left border-collapse border border-slate-300">
               <thead>
                 <tr class="bg-slate-200 text-slate-700">
                   <th class="border border-slate-300 p-2">No</th>
@@ -1421,6 +1422,7 @@
                 </tr>
               </tbody>
             </table>
+            </div>
 
             <div class="grid grid-cols-3 gap-2 pt-4 text-center text-xs text-slate-600">
               <div class="border-t border-slate-300 pt-8">Penerima Outlet (Stempel)</div>

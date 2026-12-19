@@ -1,6 +1,47 @@
-/* ArbaConnect ERP - Context-Aware Print Stylesheet */
+/* ArbaConnect ERP - Context-Aware Print Stylesheet (Always Light Paper Mode) */
 
 @media print {
+  /* Force-reset all Design Tokens to crisp Light Paper Mode even when html.dark is active */
+  :root,
+  html,
+  html.dark,
+  body {
+    --color-primary: #005c55 !important;
+    --color-primary-container: #0f766e !important;
+    --color-on-primary: #ffffff !important;
+    --color-secondary: #006398 !important;
+    --color-surface: #ffffff !important;
+    --color-surface-bright: #ffffff !important;
+    --color-surface-dim: #e2e8f0 !important;
+    --color-surface-container-lowest: #ffffff !important;
+    --color-surface-container-low: #f8fafc !important;
+    --color-surface-container: #f1f5f9 !important;
+    --color-surface-container-high: #e2e8f0 !important;
+    --color-surface-container-highest: #cbd5e1 !important;
+    --color-surface-card: #ffffff !important;
+    --color-on-surface: #0f172a !important;
+    --color-on-surface-variant: #334155 !important;
+    --color-border-subtle: #cbd5e1 !important;
+    --color-status-success-bg: #dcfce7 !important;
+    --color-status-success-text: #15803d !important;
+    --color-status-warning-bg: #fef3c7 !important;
+    --color-status-warning-text: #b45309 !important;
+    --color-status-danger-bg: #fee2e2 !important;
+    --color-status-danger-text: #b91c1c !important;
+
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    font-size: 10pt !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
   /* Hide non-printable app shell & floating widgets */
   .app-header,
   .app-sidebar,
@@ -19,23 +60,9 @@
     display: none !important;
   }
 
-  /* Reset layout constraints for clean paper output */
-  html,
-  body {
-    background: #ffffff !important;
-    color: #000000 !important;
-    font-size: 10pt !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    width: 100% !important;
-    height: auto !important;
-    overflow: visible !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
-  }
-
   .app-wrapper {
     background: #ffffff !important;
+    color: #0f172a !important;
     overflow: visible !important;
   }
 
@@ -64,12 +91,13 @@
     width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
+    background: #ffffff !important;
   }
 
   .modal-overlay {
     position: static !important;
     inset: auto !important;
-    background: transparent !important;
+    background: #ffffff !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     padding: 0 !important;
@@ -85,6 +113,9 @@
   .modal-dialog.max-w-4xl,
   .modal-dialog-xl,
   .modal-card {
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    color: #0f172a !important;
     box-shadow: none !important;
     border: none !important;
     border-radius: 0 !important;
@@ -104,6 +135,7 @@
     margin-bottom: 10pt !important;
     border-bottom: 1.5pt solid #1e293b !important;
     background: #ffffff !important;
+    color: #0f172a !important;
   }
 
   .modal-header button,
@@ -115,6 +147,21 @@
     padding: 0 !important;
     overflow: visible !important;
     max-height: none !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  /* Ensure dark-mode surfaces inside cards/boxes also render light on paper */
+  [class*="bg-surface-container"],
+  .card,
+  .kpi-card {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .bg-surface-container-low,
+  .bg-surface-container {
+    background-color: #f8fafc !important;
   }
 
   /* Expand scrollable containers so no data is clipped on paper */
@@ -145,13 +192,19 @@
     width: 100% !important;
     min-width: 0 !important;
     font-size: 8.5pt !important;
+    background: #ffffff !important;
   }
 
   th,
   td {
     border: 1px solid #94a3b8 !important;
     padding: 4px 6px !important;
-    color: #000000 !important;
+    color: #0f172a !important;
+    background: #ffffff !important;
+  }
+
+  th {
+    background-color: #f1f5f9 !important;
   }
 
   thead {

@@ -301,7 +301,7 @@
 .modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: 1000;
   background-color: rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
@@ -310,6 +310,35 @@
   justify-content: center;
   padding: 1rem;
   animation: fadeIn 0.15s ease-out;
+}
+
+/* Hide Copilot FAB whenever any modal/dialog is open so Close/Save buttons are never covered */
+body.has-open-modal .arba-copilot-fab,
+body:has(#active-modal-overlay) .arba-copilot-fab {
+  display: none !important;
+}
+
+.grid > *,
+.form-grid-2 > * {
+  min-width: 0;
+}
+
+.modal-body input,
+.modal-body select,
+.modal-body textarea,
+.form-input,
+.form-select,
+.form-textarea {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.modal-body .overflow-x-auto {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .modal-dialog,
@@ -659,8 +688,20 @@
   }
 
   .modal-footer {
-    padding: 0.75rem 0.9rem;
+    padding: 0.75rem 0.9rem calc(0.75rem + env(safe-area-inset-bottom, 0px)) 0.9rem;
     flex-wrap: wrap;
+  }
+
+  .modal-body .grid-cols-2:not(.keep-cols),
+  .modal-body .form-grid-2:not(.keep-cols),
+  .modal-body .grid-cols-3:not(.keep-cols) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .modal-body table th,
+  .modal-body table td {
+    padding: 0.45rem 0.5rem;
+    font-size: 0.72rem;
   }
 }
 

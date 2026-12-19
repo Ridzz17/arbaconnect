@@ -845,17 +845,17 @@
                         <div class="text-[11px] text-on-surface-variant">${window.ArbaUtils.escapeHtml(u.email)}</div>
                       </td>
                       <td class="py-3 px-3">
-                        <span style="display:inline-block; padding:2px 8px; border-radius:999px; font-size:10px; font-weight:800; background:${rMeta.bg}; color:${rMeta.text};">
+                        <span style="display:inline-block; padding:3px 10px; border-radius:8px; font-size:10px; font-weight:800; line-height:1.35; background:${rMeta.bg}; color:${rMeta.text};">
                           ${rMeta.label}
                         </span>
                         <div class="text-[11px] text-on-surface-variant mt-1">${window.ArbaUtils.escapeHtml(u.title)} · ${window.ArbaUtils.escapeHtml(u.division)}</div>
                       </td>
-                      <td class="py-3 px-3">
-                        <div class="flex flex-wrap gap-1 max-w-[230px]">
+                      <td class="py-3 px-3" style="min-width: 220px;">
+                        <div class="flex flex-wrap gap-1">
                           ${perms.map(function (pKey) {
                             var mObj = ALL_MODULES.find(function (m) { return m.path === pKey; });
                             var shortName = mObj ? mObj.name.replace(' Preview', '').replace(' (Super Admin)', '') : pKey;
-                            return `<span class="px-1.5 py-0.5 rounded bg-surface-container text-[10px] font-semibold text-on-surface">${shortName}</span>`;
+                            return `<span class="px-2 py-0.5 rounded bg-surface-container text-[10px] font-semibold text-on-surface whitespace-nowrap">${shortName}</span>`;
                           }).join('')}
                         </div>
                       </td>

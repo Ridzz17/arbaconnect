@@ -1908,32 +1908,34 @@
               <p><strong>Tingkat Kepatuhan FEFO:</strong> 99.4% Kepatuhan Strict</p>
             </div>
 
-            <table class="w-full text-xs text-left border-collapse border border-slate-300">
-              <thead>
-                <tr class="bg-slate-200 text-slate-800">
-                  <th class="border border-slate-300 p-1.5">SKU</th>
-                  <th class="border border-slate-300 p-1.5">Nama Produk</th>
-                  <th class="border border-slate-300 p-1.5 text-right">Saldo</th>
-                  <th class="border border-slate-300 p-1.5 text-right">ROP</th>
-                  <th class="border border-slate-300 p-1.5">Batch</th>
-                  <th class="border border-slate-300 p-1.5">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${products.map(function (p) {
-                  return `
-                    <tr class="border-b border-slate-200">
-                      <td class="border border-slate-300 p-1.5 font-mono">${window.ArbaUtils.escapeHtml(p.sku)}</td>
-                      <td class="border border-slate-300 p-1.5">${window.ArbaUtils.escapeHtml(p.name)}</td>
-                      <td class="border border-slate-300 p-1.5 text-right font-bold">${p.stock}</td>
-                      <td class="border border-slate-300 p-1.5 text-right">${p.rop}</td>
-                      <td class="border border-slate-300 p-1.5 font-mono">${window.ArbaUtils.escapeHtml(p.activeBatch)}</td>
-                      <td class="border border-slate-300 p-1.5">${p.status === 'optimal' ? 'Aman' : 'Perlu PO'}</td>
-                    </tr>
-                  `;
-                }).join('')}
-              </tbody>
-            </table>
+            <div class="overflow-x-auto rounded-lg border border-slate-300">
+              <table class="w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr class="bg-slate-200 text-slate-800 whitespace-nowrap">
+                    <th class="border border-slate-300 p-1.5">SKU</th>
+                    <th class="border border-slate-300 p-1.5">Nama Produk</th>
+                    <th class="border border-slate-300 p-1.5 text-right">Saldo</th>
+                    <th class="border border-slate-300 p-1.5 text-right">ROP</th>
+                    <th class="border border-slate-300 p-1.5">Batch</th>
+                    <th class="border border-slate-300 p-1.5">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${products.map(function (p) {
+                    return `
+                      <tr class="border-b border-slate-200">
+                        <td class="border border-slate-300 p-1.5 font-mono whitespace-nowrap">${window.ArbaUtils.escapeHtml(p.sku)}</td>
+                        <td class="border border-slate-300 p-1.5">${window.ArbaUtils.escapeHtml(p.name)}</td>
+                        <td class="border border-slate-300 p-1.5 text-right font-bold whitespace-nowrap">${p.stock}</td>
+                        <td class="border border-slate-300 p-1.5 text-right whitespace-nowrap">${p.rop}</td>
+                        <td class="border border-slate-300 p-1.5 font-mono whitespace-nowrap">${window.ArbaUtils.escapeHtml(p.activeBatch)}</td>
+                        <td class="border border-slate-300 p-1.5 whitespace-nowrap">${p.status === 'optimal' ? 'Aman' : 'Perlu PO'}</td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
 
             <div class="pt-3 text-[11px] text-on-surface-variant flex justify-between">
               <div>Petugas Pemeriksa: <b>Dewi Lestari (Chief Auditor)</b></div>

@@ -297,7 +297,7 @@
         <div class="bg-surface-container-lowest p-space-md rounded-xl shadow-xs border border-border-subtle/40 flex flex-col gap-space-sm">
           <div class="grid grid-cols-1 md:grid-cols-12 gap-space-sm">
             <!-- Search Field -->
-            <div class="md:col-span-5 relative flex items-center" style="grid-column: span 5 / span 12; position:relative;">
+            <div class="md:col-span-5 relative flex items-center" style="position:relative;">
               <span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-[20px] pointer-events-none" style="position:absolute; left:0.75rem;" aria-hidden="true">
                 search
               </span>
@@ -313,7 +313,7 @@
             </div>
 
             <!-- Filter Wilayah Solo Raya -->
-            <div class="md:col-span-3 relative flex items-center" style="grid-column: span 3 / span 12; position:relative;">
+            <div class="md:col-span-3 relative flex items-center" style="position:relative;">
               <span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-[18px] pointer-events-none" style="position:absolute; left:0.75rem;" aria-hidden="true">
                 location_city
               </span>
@@ -334,7 +334,7 @@
             </div>
 
             <!-- Filter Tipe Outlet -->
-            <div class="md:col-span-2 relative flex items-center" style="grid-column: span 2 / span 12; position:relative;">
+            <div class="md:col-span-2 relative flex items-center" style="position:relative;">
               <select
                 id="crm-type-select"
                 aria-label="Filter tipe outlet mitra"
@@ -348,7 +348,7 @@
             </div>
 
             <!-- Filter Status Kredit -->
-            <div class="md:col-span-2 relative flex items-center" style="grid-column: span 2 / span 12; position:relative;">
+            <div class="md:col-span-2 relative flex items-center" style="position:relative;">
               <select
                 id="crm-credit-select"
                 aria-label="Filter status plafon kredit"
@@ -1317,7 +1317,7 @@
                 </select>
               </div>
 
-              <div class="md:col-span-2 flex flex-col gap-1" style="grid-column: span 2 / span 2;">
+              <div class="sm:col-span-2 flex flex-col gap-1">
                 <label class="font-semibold text-on-surface">Nama Resmi Outlet / Toko *</label>
                 <input id="new-name" required type="text" placeholder="Contoh: Apotek K-24 Nusukan Solo" class="bg-surface-container-low text-on-surface px-3 py-2 rounded-lg text-xs border border-border-subtle/50" />
               </div>
@@ -1354,14 +1354,14 @@
                 </select>
               </div>
 
-              <div class="md:col-span-2 flex flex-col gap-1" style="grid-column: span 2 / span 2;">
+              <div class="sm:col-span-2 flex flex-col gap-1">
                 <label class="font-semibold text-on-surface">Alamat Lengkap Outlet &amp; Patokan Pengiriman *</label>
                 <textarea id="new-address" required rows="2" placeholder="Jl. Raya No. XX, Kelurahan, Kecamatan..." class="bg-surface-container-low text-on-surface px-3 py-2 rounded-lg text-xs border border-border-subtle/50"></textarea>
               </div>
 
               <!-- Peta Nyata Pemilihan Titik Koordinat GPS Apotek Baru (Leaflet + OpenStreetMap) -->
-              <div class="md:col-span-2 flex flex-col gap-1.5" style="grid-column: span 2 / span 2;">
-                <div class="flex items-center justify-between">
+              <div class="sm:col-span-2 flex flex-col gap-1.5">
+                <div class="flex flex-wrap items-center justify-between gap-1">
                   <label class="font-semibold text-on-surface flex items-center gap-1">
                     <span class="material-symbols-outlined text-[16px] text-primary">pin_drop</span>
                     <span>Titik Lokasi Peta Nyata (Klik pada Peta untuk Menentukan Lokasi Apotek)</span>
@@ -1369,7 +1369,7 @@
                   <span class="text-[11px] font-mono text-primary font-semibold" id="new-coords-display">-7.5682, 110.8091</span>
                 </div>
                 <div id="new-outlet-picker-map" style="width:100%; height:190px; border-radius:10px; border:1px solid var(--color-border-subtle); z-index:1; background:#e2e8f0;"></div>
-                <div class="grid grid-cols-2 gap-2 mt-1">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-1">
                   <div class="flex items-center gap-1.5">
                     <span class="text-[11px] text-on-surface-variant">Latitude:</span>
                     <input id="new-lat" type="number" step="0.00001" value="-7.56820" class="flex-1 bg-surface-container-low text-on-surface px-2.5 py-1.5 rounded-lg font-mono text-xs border border-border-subtle/50" />
