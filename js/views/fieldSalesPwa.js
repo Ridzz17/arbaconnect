@@ -756,12 +756,9 @@
               <!-- Tab 2: Cek Rak & Isi Ulang Konsinyasi -->
               <div class="space-y-2 mb-3">
                 <div class="flex items-center justify-between gap-2 mb-1.5">
-                  <div class="flex items-center gap-1.5 min-w-0">
-                    <span class="text-xs font-bold text-slate-800 uppercase tracking-wider whitespace-nowrap">
-                      Cek Rak &amp; Isi Ulang
-                    </span>
-                    ${repDivision ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold truncate" style="background:#f0fdfa; color:#0f766e; border:1px solid #99f6e4;">${window.ArbaUtils.escapeHtml(repDivision)}</span>` : ''}
-                  </div>
+                  <span class="text-xs font-bold text-slate-800 uppercase tracking-wider whitespace-nowrap">
+                    Cek Rak &amp; Isi Ulang
+                  </span>
                   <div class="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
@@ -1893,8 +1890,6 @@
     var capturedLat = baseCoords.lat;
     var capturedLng = baseCoords.lng;
     var gpsLocked = false;
-    var photoDataUrl = null;
-    var confirmedWithoutPhoto = false;
 
     var modalHtml = `
       <div class="modal-dialog max-w-md" style="max-width:420px;">
@@ -1933,8 +1928,8 @@
             <!-- City & Type -->
             <div class="grid grid-cols-2 gap-2">
               <div class="space-y-1">
-                <label for="quick-outlet-city" class="font-semibold text-on-surface block">Kota / Wilayah</label>
-                <select id="quick-outlet-city" class="w-full p-2 rounded-lg border border-border-subtle bg-surface text-on-surface text-xs">
+                <label for="quick-outlet-city" class="font-semibold text-on-surface block">Kota / Wilayah *</label>
+                <select id="quick-outlet-city" required class="w-full p-2 rounded-lg border border-border-subtle bg-surface text-on-surface text-xs">
                   <option value="Solo" ${defaultCity === 'Solo' ? 'selected' : ''}>Surakarta / Solo</option>
                   <option value="Sukoharjo" ${defaultCity === 'Sukoharjo' ? 'selected' : ''}>Sukoharjo</option>
                   <option value="Karanganyar" ${defaultCity === 'Karanganyar' ? 'selected' : ''}>Karanganyar</option>
@@ -1944,8 +1939,8 @@
                 </select>
               </div>
               <div class="space-y-1">
-                <label for="quick-outlet-type" class="font-semibold text-on-surface block">Tipe Toko</label>
-                <select id="quick-outlet-type" class="w-full p-2 rounded-lg border border-border-subtle bg-surface text-on-surface text-xs">
+                <label for="quick-outlet-type" class="font-semibold text-on-surface block">Tipe Toko *</label>
+                <select id="quick-outlet-type" required class="w-full p-2 rounded-lg border border-border-subtle bg-surface text-on-surface text-xs">
                   <option value="Apotek Mandiri">Apotek Mandiri</option>
                   <option value="Toko Obat / Herbal">Toko Obat / Herbal</option>
                   <option value="Minimarket">Minimarket / Ritel</option>
@@ -1953,64 +1948,34 @@
               </div>
             </div>
 
-            <!-- Courier-Style Storefront Photo (Strongly Prompted) -->
-            <div id="quick-photo-box" class="p-2.5 rounded-xl space-y-2" style="background:#f8fafc; border:1.5px dashed #94a3b8;">
-              <div class="flex items-center justify-between gap-2">
-                <div class="min-w-0">
-                  <div class="font-bold text-slate-900 flex items-center gap-1 text-[11px]">
-                    <span class="material-symbols-outlined text-[15px] text-teal-700">photo_camera</span>
-                    <span>Foto Depan Toko / Etalase</span>
-                  </div>
-                  <div id="quick-photo-status" class="text-[10px] text-slate-500">Disarankan untuk verifikasi lokasi kunjungan</div>
-                </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                  <label for="quick-outlet-photo-file" class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold cursor-pointer" style="background:#005c55; color:#fff;">
-                    Ambil Foto
-                  </label>
-                  <input id="quick-outlet-photo-file" type="file" accept="image/*" capture="environment" style="display:none;" />
-                  <button type="button" id="btn-quick-outlet-sample-photo" class="px-2 py-1.5 rounded-lg text-[10px] font-semibold cursor-pointer border-0" style="background:#e2e8f0; color:#334155;" title="Gunakan foto contoh (jika tanpa kamera)">
-                    Contoh
-                  </button>
-                </div>
+            <!-- PIC & WhatsApp (Required for verification) -->
+            <div class="grid grid-cols-2 gap-2">
+              <div class="space-y-1">
+                <label for="quick-outlet-pic" class="font-semibold text-on-surface block">PIC / Apoteker *</label>
+                <input id="quick-outlet-pic" type="text" required placeholder="Nama PIC / APA" class="w-full p-2 rounded-lg border border-border-subtle bg-surface text-on-surface text-xs" />
               </div>
-              <div id="quick-photo-preview-wrap" style="display:none;" class="rounded-lg overflow-hidden border border-slate-200">
-                <img id="quick-photo-preview-img" src="" alt="Foto Depan Toko" style="width:100%; height:96px; object-fit:cover; display:block;" />
+              <div class="space-y-1">
+                <label for="quick-outlet-phone" class="font-semibold text-on-surface block">No. WhatsApp *</label>
+                <input id="quick-outlet-phone" type="tel" required placeholder="08xxxxxxxxxx" class="w-full p-2 rounded-lg border border-border-subtle bg-surface text-on-surface text-xs font-mono" />
               </div>
             </div>
 
-            <div id="quick-photo-warn" style="display:none; background:#fffbeb; border:1px solid #fde68a; color:#92400e;" class="p-2 rounded-lg text-[11px] font-semibold">
-              Belum ada foto depan toko. Ambil foto dulu untuk bukti lokasi, atau tap <b>Simpan &amp; Pilih Outlet</b> sekali lagi untuk lanjut tanpa foto.
+            <!-- Address (Required) -->
+            <div class="space-y-1">
+              <label for="quick-outlet-address" class="font-semibold text-on-surface block">Alamat / Patokan *</label>
+              <input id="quick-outlet-address" type="text" required placeholder="Jl. Raya / patokan sekitar..." class="w-full p-2 rounded-lg border border-border-subtle bg-surface text-on-surface text-xs" />
             </div>
 
-            <!-- Optional Advanced Details (Collapsed by default; Term defaults to Konsinyasi) -->
-            <details class="rounded-lg p-2.5" style="background:#f8fafc; border:1px solid #e2e8f0;">
-              <summary class="text-[11px] font-bold text-slate-700 cursor-pointer">Detail Lanjutan (Opsional)</summary>
-              <div class="space-y-2 mt-2.5">
-                <div class="grid grid-cols-2 gap-2">
-                  <div>
-                    <label for="quick-outlet-pic" class="font-semibold text-on-surface block text-[11px] mb-0.5">PIC / Apoteker</label>
-                    <input id="quick-outlet-pic" type="text" placeholder="Nama PIC" class="w-full p-2 rounded-lg border border-border-subtle bg-white text-xs" />
-                  </div>
-                  <div>
-                    <label for="quick-outlet-phone" class="font-semibold text-on-surface block text-[11px] mb-0.5">No. WhatsApp</label>
-                    <input id="quick-outlet-phone" type="tel" placeholder="08xxxxxxxxxx" class="w-full p-2 rounded-lg border border-border-subtle bg-white text-xs font-mono" />
-                  </div>
-                </div>
-                <div>
-                  <label for="quick-outlet-address" class="font-semibold text-on-surface block text-[11px] mb-0.5">Alamat / Patokan</label>
-                  <input id="quick-outlet-address" type="text" placeholder="Jl. Raya / patokan sekitar..." class="w-full p-2 rounded-lg border border-border-subtle bg-white text-xs" />
-                </div>
-                <div>
-                  <label for="quick-outlet-terms" class="font-semibold text-on-surface block text-[11px] mb-0.5">Skema Pembayaran</label>
-                  <select id="quick-outlet-terms" class="w-full p-2 rounded-lg border border-border-subtle bg-white text-xs">
-                    <option value="Konsinyasi (Titip Jual)" selected>Konsinyasi (Titip Jual)</option>
-                    <option value="Net 14 Hari">Net 14 Hari</option>
-                    <option value="Net 30 Hari">Net 30 Hari</option>
-                    <option value="COD Cash">COD / Cash</option>
-                  </select>
-                </div>
-              </div>
-            </details>
+            <!-- Payment Scheme (Required, defaults to Konsinyasi) -->
+            <div class="space-y-1">
+              <label for="quick-outlet-terms" class="font-semibold text-on-surface block">Skema Pembayaran *</label>
+              <select id="quick-outlet-terms" required class="w-full p-2 rounded-lg border border-border-subtle bg-surface text-on-surface text-xs">
+                <option value="Konsinyasi (Titip Jual)" selected>Konsinyasi (Titip Jual)</option>
+                <option value="Net 14 Hari">Net 14 Hari</option>
+                <option value="Net 30 Hari">Net 30 Hari</option>
+                <option value="COD Cash">COD / Cash</option>
+              </select>
+            </div>
           </div>
 
           <div class="modal-footer">
@@ -2028,13 +1993,6 @@
       var dupBoxEl = document.getElementById('quick-dup-box');
       var nameEl = document.getElementById('quick-outlet-name');
       var cityEl = document.getElementById('quick-outlet-city');
-      var photoFileEl = document.getElementById('quick-outlet-photo-file');
-      var sampleBtn = document.getElementById('btn-quick-outlet-sample-photo');
-      var photoBox = document.getElementById('quick-photo-box');
-      var photoStatus = document.getElementById('quick-photo-status');
-      var previewWrap = document.getElementById('quick-photo-preview-wrap');
-      var previewImg = document.getElementById('quick-photo-preview-img');
-      var photoWarn = document.getElementById('quick-photo-warn');
       var formEl = document.getElementById('form-pwa-quick-outlet');
 
       function updateDuplicateSuggestions() {
@@ -2122,22 +2080,6 @@
         }
       }
 
-      function applyCapturedPhoto(dataUrl, label) {
-        photoDataUrl = dataUrl;
-        confirmedWithoutPhoto = false;
-        if (photoWarn) photoWarn.style.display = 'none';
-        if (photoBox) {
-          photoBox.style.border = '1.5px solid #6ee7b7';
-          photoBox.style.background = '#ecfdf5';
-        }
-        if (photoStatus) photoStatus.textContent = label || '✓ Foto depan toko siap dilampirkan';
-        var safeUrl = window.ArbaUtils.safeImageDataUrl(dataUrl);
-        if (previewImg && previewWrap && safeUrl) {
-          previewImg.src = safeUrl;
-          previewWrap.style.display = 'block';
-        }
-      }
-
       captureDeviceGps();
       if (nameEl) {
         setTimeout(function () { nameEl.focus(); }, 40);
@@ -2156,46 +2098,25 @@
       var refreshBtn = document.getElementById('btn-quick-refresh-gps');
       if (refreshBtn) refreshBtn.onclick = captureDeviceGps;
 
-      if (photoFileEl) {
-        photoFileEl.onchange = function (e) {
-          var f = e.target.files && e.target.files[0];
-          if (!f) return;
-          var r = new FileReader();
-          r.onload = function (ev) {
-            applyCapturedPhoto(ev.target.result, '✓ Foto toko terunggah');
-          };
-          r.readAsDataURL(f);
-        };
-      }
-
-      if (sampleBtn && window.ArbaAdvanced) {
-        sampleBtn.onclick = function () {
-          var nm = (nameEl && nameEl.value.trim()) || 'Outlet Baru';
-          applyCapturedPhoto(
-            window.ArbaAdvanced.generateSampleShelfPhotoDataUrl(nm, salesRep),
-            '✓ Foto contoh terlampir'
-          );
-        };
-      }
-
       if (formEl) {
         formEl.onsubmit = function (e) {
           e.preventDefault();
-          if (!photoDataUrl && !confirmedWithoutPhoto) {
-            confirmedWithoutPhoto = true;
-            if (photoWarn) photoWarn.style.display = 'block';
-            return;
-          }
 
           var nameVal = nameEl ? nameEl.value.trim() : '';
-          if (!nameVal) return;
           var cityVal = cityEl ? cityEl.value : 'Solo';
           var typeEl = document.getElementById('quick-outlet-type');
           var picEl = document.getElementById('quick-outlet-pic');
           var phoneEl = document.getElementById('quick-outlet-phone');
           var addrEl = document.getElementById('quick-outlet-address');
           var termsEl = document.getElementById('quick-outlet-terms');
-          var addrVal = (addrEl && addrEl.value.trim()) || (cityVal + ' (GPS: ' + capturedLat.toFixed(4) + ', ' + capturedLng.toFixed(4) + ')');
+
+          var picVal = picEl ? picEl.value.trim() : '';
+          var phoneVal = phoneEl ? phoneEl.value.trim() : '';
+          var addrVal = addrEl ? addrEl.value.trim() : '';
+          if (!nameVal || !picVal || !phoneVal || !addrVal) {
+            window.ArbaApp.showToast('Lengkapi Nama Toko, PIC, No. WhatsApp, dan Alamat.', 'warning');
+            return;
+          }
 
           window.ArbaStore.addOutlet({
             name: nameVal,
@@ -2205,8 +2126,8 @@
             lat: capturedLat,
             lng: capturedLng,
             salesRep: salesRep,
-            picName: (picEl && picEl.value.trim()) || 'PIC Toko',
-            picPhone: (phoneEl && phoneEl.value.trim()) || '62812000000',
+            picName: picVal,
+            picPhone: phoneVal,
             address: addrVal,
             terms: (termsEl && termsEl.value) || 'Konsinyasi (Titip Jual)'
           });
@@ -2224,11 +2145,10 @@
           state.checkinTime = now + ' WIB';
           state.geofenceReason = '';
           state.showEdDetails = false;
+          state.showSlowDetails = false;
           state.showRestockDetails = false;
+          state.soldAtOutletMap = {};
           state.activePwaTab = 'outlet';
-          if (photoDataUrl) {
-            state.shelfPhotoDataUrl = photoDataUrl;
-          }
           if (window.ArbaViews.b2bCrmMobile && window.ArbaViews.b2bCrmMobile.resetDetail) {
             window.ArbaViews.b2bCrmMobile.resetDetail();
           }
@@ -2258,7 +2178,6 @@
       })
       .join('');
 
-    var visitPhotoUrl = null;
     var resolvedDist = isCheckedIn ? state.gpsDistance : null;
 
     var modalHtml = `
@@ -2286,32 +2205,11 @@
             </select>
           </div>
 
-          <!-- Bukti Foto Lokasi / Rak (Verifikasi Kunjungan) -->
-          <div class="p-2.5 rounded-lg border border-border-subtle bg-surface-container-low space-y-2">
-            <div class="flex items-center justify-between gap-2">
-              <div class="min-w-0">
-                <div class="font-semibold text-on-surface flex items-center gap-1">
-                  <span class="material-symbols-outlined text-[15px] text-primary">photo_camera</span>
-                  <span>Foto Bukti Kunjungan</span>
-                </div>
-                <div id="visit-only-photo-status" class="text-[10px] text-on-surface-variant">Opsional · disarankan untuk verifikasi lokasi</div>
-              </div>
-              <div class="flex items-center gap-1.5 shrink-0">
-                <label for="visit-only-photo-file" class="px-2.5 py-1 rounded bg-primary text-white text-[10px] font-bold cursor-pointer">Ambil Foto</label>
-                <input id="visit-only-photo-file" type="file" accept="image/*" capture="environment" style="display:none;" />
-                <button type="button" id="btn-visit-only-sample-photo" class="px-2 py-1 rounded bg-surface-container text-on-surface text-[10px] font-semibold cursor-pointer border-0">Contoh</button>
-              </div>
-            </div>
-            <div id="visit-only-photo-preview-wrap" style="display:none;" class="rounded-lg overflow-hidden border border-border-subtle">
-              <img id="visit-only-photo-preview-img" src="" alt="Bukti Kunjungan" style="width:100%; height:84px; object-fit:cover; display:block;" />
-            </div>
-          </div>
-
           <div class="space-y-1">
             <label class="font-semibold text-on-surface block">Catatan Kunjungan / Temuan Rak &amp; Faktur</label>
             <textarea
               id="visit-only-notes"
-              rows="2"
+              rows="3"
               placeholder="Contoh: Stok Madu Randu di etalase masih 18 botol, jadwal repeat order 5 hari lagi..."
               class="w-full p-2.5 rounded-lg border border-border-subtle bg-surface text-on-surface text-xs"
             ></textarea>
@@ -2357,43 +2255,6 @@
         gpsLabel.textContent = resolvedDist + 'm (Check-in Otomatis)';
       }
 
-      var photoFile = document.getElementById('visit-only-photo-file');
-      var sampleBtn = document.getElementById('btn-visit-only-sample-photo');
-      var photoStatus = document.getElementById('visit-only-photo-status');
-      var previewWrap = document.getElementById('visit-only-photo-preview-wrap');
-      var previewImg = document.getElementById('visit-only-photo-preview-img');
-
-      function setVisitPhoto(url, text) {
-        visitPhotoUrl = url;
-        if (photoStatus) photoStatus.textContent = text || '✓ Foto bukti kunjungan siap dilampirkan';
-        var safeUrl = window.ArbaUtils.safeImageDataUrl(url);
-        if (previewImg && previewWrap && safeUrl) {
-          previewImg.src = safeUrl;
-          previewWrap.style.display = 'block';
-        }
-      }
-
-      if (photoFile) {
-        photoFile.onchange = function (e) {
-          var f = e.target.files && e.target.files[0];
-          if (!f) return;
-          var r = new FileReader();
-          r.onload = function (ev) {
-            setVisitPhoto(ev.target.result, '✓ Foto bukti kunjungan terunggah');
-          };
-          r.readAsDataURL(f);
-        };
-      }
-
-      if (sampleBtn && window.ArbaAdvanced) {
-        sampleBtn.onclick = function () {
-          setVisitPhoto(
-            window.ArbaAdvanced.generateSampleShelfPhotoDataUrl('KUNJUNGAN ' + outlet.name, salesRep),
-            '✓ Foto bukti contoh terlampir'
-          );
-        };
-      }
-
       var btnSave = document.getElementById('btn-save-visit-only');
       if (btnSave) {
         btnSave.onclick = function () {
@@ -2404,12 +2265,6 @@
           state.gpsOutletCode = outlet.code;
           state.gpsDistance = dist;
 
-          var rawNote = notesEl ? notesEl.value.trim() : '';
-          var verificationSuffix = visitPhotoUrl ? ('[Foto Bukti Terlampir · GPS ' + dist + 'm]') : '';
-          var finalNotes = rawNote
-            ? (verificationSuffix ? rawNote + ' ' + verificationSuffix : rawNote)
-            : verificationSuffix;
-
           window.ArbaStore.logFieldVisit({
             salesRep: salesRep,
             outletId: outlet.code,
@@ -2418,7 +2273,7 @@
             gpsDistance: dist,
             geofenceValid: dist <= 200,
             geofenceReason: state.geofenceReason || '',
-            notes: finalNotes
+            notes: notesEl ? notesEl.value.trim() : ''
           });
 
           window.ArbaApp.closeModal();
