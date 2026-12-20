@@ -36,7 +36,10 @@
     geofenceReason: '',
     checkinTime: '10:15 WIB',
     showEdDetails: false,
-    showRestockDetails: false
+    showSlowDetails: false,
+    showBagDetails: false,
+    showRestockDetails: false,
+    soldAtOutletMap: {}
   };
 
   function renderFieldSalesPwa(container) {
@@ -74,7 +77,7 @@
     var repInitials = currentRep.split(' ').map(function (w) { return w.charAt(0); }).join('').slice(0, 2).toUpperCase();
     var analytics = window.ArbaStore.getAnalytics();
     var repPerf = analytics.salesPerformance.find(function (s) { return s.name === currentRep; }) ||
-      { visitsToday: 0, dailyVisitTarget: 0, ordersToday: 0, revenuePct: 0 };
+      { visitsToday: 0, dailyVisitTarget: 0, ordersToday: 0, revenuePct: 0, revenueMonth: 0, monthlyRevenueTarget: 0 };
 
     // GPS check-in berlaku per outlet
     var isCheckedInHere = state.gpsCheckedIn && state.gpsOutletCode === currentOutlet.code;
@@ -90,10 +93,11 @@
       return (o.outletId === currentOutlet.code || o.outletId === currentOutlet.id) && o.status !== 'REJECTED';
     });
 
-    // Ringkasan konsinyasi, near-ED, piutang & opsi restock terpadu
+    // Ringkasan konsinyasi, lambat laku, near-ED, piutang & manifest bawaan sales
     var consignmentItems = currentOutlet.consignmentItems || [];
     var consignmentSoldUnits = consignmentItems.reduce(function (s, c) { return s + (c.soldQty || 0); }, 0);
     var nearExpiryItems = consignmentItems.filter(function (c) { return c.nearExpiry; });
+    var slowMovingItems = consignmentItems.filter(function (c) { return c.velocity === 'LAMA_TIDAK_LAKU'; });
     var hasDebt = (currentOutlet.creditUsed || 0) > 0;
     var hasSuggested = Boolean(suggestedOrder && suggestedOrder.items && suggestedOrder.items.length > 0);
     var soldConsignmentCount = consignmentItems.filter(function (ci) {
@@ -101,10 +105,32 @@
     }).length;
     var canRepeatRestock = soldConsignmentCount > 0 || Boolean(lastOutletOrder && lastOutletOrder.items && lastOutletOrder.items.length > 0);
 
-    // Filter products
+    // Manifest Bawaan Sales (Anti-Fraud: Bawa Pagi vs Turun vs Sisa + Uang Ditarik)
+    var activeLoad = (appState.salesLoadings || []).find(function (l) { return l.salesRep === currentRep; }) || null;
+    var bagLoadedTotal = activeLoad ? (activeLoad.items || []).reduce(function (s, it) { return s + (Number(it.loadedQty) || 0); }, 0) : 0;
+    var bagRemainingTotal = activeLoad ? (activeLoad.items || []).reduce(function (s, it) { return s + (Number(it.returnedQty) || 0); }, 0) : 0;
+    var bagDiscrepancyTotal = activeLoad ? (activeLoad.items || []).reduce(function (s, it) { return s + (Number(it.discrepancy) || 0); }, 0) : 0;
+    var bagCashCollected = activeLoad ? (Number(activeLoad.cashCollected) || 0) : 0;
+
+    // Lini produk sales (Madu & Herbal vs Kosmetik & Perawatan)
+    var repProfile = salesTeam.find(function (s) { return s.name === currentRep; });
+    var repDivision = (repProfile && repProfile.division) || (isFieldSalesRole && appState.currentUser.division) || '';
+    var isKosmetikLine = /Kosmetik/i.test(repDivision);
+    var isHerbalLine = /Madu|Herbal/i.test(repDivision);
+
+    function matchesRepLine(prod) {
+      if (isKosmetikLine) return prod.category === 'Kosmetik Herbal' || prod.category === 'Minyak & Cairan';
+      if (isHerbalLine) return prod.category !== 'Kosmetik Herbal';
+      return true;
+    }
+
+    // Filter & prioritaskan produk: 1) Di Rak Toko, 2) Ada di Bawaan Sales, 3) Sesuai Lini
     var filteredProducts = products.filter(function (prod) {
+      var onShelf = consignmentItems.some(function (c) { return c.sku === prod.sku; });
       var matchesCategory =
         state.activeCategory === 'all' ||
+        (state.activeCategory === 'rak' && onShelf) ||
+        (state.activeCategory === 'lini' && matchesRepLine(prod)) ||
         (state.activeCategory === 'madu' && prod.category === 'Madu Herbal') ||
         (state.activeCategory === 'kapsul' && prod.category === 'Kapsul Herbal') ||
         (state.activeCategory === 'minyak' && prod.category === 'Minyak & Cairan') ||
@@ -116,9 +142,17 @@
         prod.sku.toLowerCase().indexOf(state.productSearch.toLowerCase()) !== -1;
 
       return matchesCategory && matchesSearch;
+    }).sort(function (a, b) {
+      var aShelf = consignmentItems.some(function (c) { return c.sku === a.sku; }) ? 4 : 0;
+      var bShelf = consignmentItems.some(function (c) { return c.sku === b.sku; }) ? 4 : 0;
+      var aBag = activeLoad && (activeLoad.items || []).some(function (li) { return li.sku === a.sku && li.returnedQty > 0; }) ? 2 : 0;
+      var bBag = activeLoad && (activeLoad.items || []).some(function (li) { return li.sku === b.sku && li.returnedQty > 0; }) ? 2 : 0;
+      var aLine = matchesRepLine(a) ? 1 : 0;
+      var bLine = matchesRepLine(b) ? 1 : 0;
+      return (bShelf + bBag + bLine) - (aShelf + aBag + aLine);
     });
 
-    // Cart totals
+    // Cart & Sold-at-Outlet totals
     var totalQuantity = Object.keys(state.cart).reduce(function (sum, sku) {
       return sum + (state.cart[sku] || 0);
     }, 0);
@@ -128,6 +162,18 @@
       var qty = state.cart[sku] || 0;
       return sum + (prod ? prod.unitPrice * qty : 0);
     }, 0);
+
+    var totalSoldTracked = Object.keys(state.soldAtOutletMap).reduce(function (sum, sku) {
+      return sum + (Number(state.soldAtOutletMap[sku]) || 0);
+    }, 0);
+
+    var totalSoldBillable = Object.keys(state.soldAtOutletMap).reduce(function (sum, sku) {
+      var prod = products.find(function (p) { return p.sku === sku; });
+      var sQty = Number(state.soldAtOutletMap[sku]) || 0;
+      return sum + (prod ? prod.unitPrice * sQty : 0);
+    }, 0);
+
+    var isConsignmentTerm = /Konsinyasi/i.test(state.selectedTerm);
 
     // Validasi plafon kredit outlet (hanya untuk termin Jatuh Tempo non-Konsinyasi & non-COD)
     var isCreditTerm = /Net|Jatuh Tempo/i.test(state.selectedTerm);
@@ -247,8 +293,52 @@
                   <span>Kunjungan: <b>${repPerf.visitsToday}/${repPerf.dailyVisitTarget}</b></span>
                 </span>
                 <span class="whitespace-nowrap">Order: <b>${repPerf.ordersToday}</b></span>
-                <span class="whitespace-nowrap">Omset: <b>${repPerf.revenuePct}%</b></span>
+                <span class="inline-flex items-center gap-0.5 whitespace-nowrap">
+                  <span>Omset Bln: <b>${repPerf.revenuePct}%</b></span>
+                  ${window.ArbaApp && window.ArbaApp.infoBtn ? window.ArbaApp.infoBtn('Omset bulan ini: ' + window.ArbaUtils.formatRupiah(repPerf.revenueMonth || 0) + ' dari target ' + window.ArbaUtils.formatRupiah(repPerf.monthlyRevenueTarget || 0) + '.', 'Informasi omset bulanan') : ''}
+                </span>
               </div>
+
+              <!-- Bawaan Saya & Uang Ditarik Hari Ini (Kontrol Anti-Fraud Gudang vs Lapangan) -->
+              ${activeLoad ? `
+                <div style="background:${bagDiscrepancyTotal > 0 ? '#fff1f2' : '#f8fafc'}; border-bottom:1px solid ${bagDiscrepancyTotal > 0 ? '#fecdd3' : '#e2e8f0'};">
+                  <button
+                    type="button"
+                    id="btn-pwa-toggle-bag"
+                    aria-expanded="${state.showBagDetails ? 'true' : 'false'}"
+                    class="w-full px-4 py-1.5 flex items-center justify-between gap-2 text-[11px] cursor-pointer border-0 bg-transparent"
+                    style="width:100%; color:${bagDiscrepancyTotal > 0 ? '#9f1239' : '#334155'}; text-align:left;"
+                  >
+                    <span class="flex items-center gap-1.5 min-w-0">
+                      <span class="material-symbols-outlined text-[14px] shrink-0" style="color:${bagDiscrepancyTotal > 0 ? '#be123c' : '#005c55'};" aria-hidden="true">local_shipping</span>
+                      <span class="truncate">Bawaan: <b class="font-mono">${bagRemainingTotal}/${bagLoadedTotal}</b> sisa${bagDiscrepancyTotal > 0 ? ' · <b style="color:#be123c;">Selisih ' + bagDiscrepancyTotal + '</b>' : ''}</span>
+                    </span>
+                    <span class="flex items-center gap-1 shrink-0 font-mono">
+                      <span>Uang: <b>${window.ArbaUtils.formatRupiah(bagCashCollected)}</b></span>
+                      <span class="material-symbols-outlined text-[15px]" aria-hidden="true">${state.showBagDetails ? 'expand_less' : 'expand_more'}</span>
+                    </span>
+                  </button>
+                  ${state.showBagDetails ? `
+                    <div class="px-4 pb-2.5 pt-1 space-y-1 text-[10px]" style="border-top:1px solid #e2e8f0; background:#fff;">
+                      ${(activeLoad.items || []).map(function (li) {
+                        return `
+                          <div class="flex items-center justify-between gap-2">
+                            <span class="truncate text-slate-800 font-medium">${window.ArbaUtils.escapeHtml(li.name)}</span>
+                            <span class="font-mono shrink-0 text-slate-600">
+                              Bawa ${li.loadedQty} · Turun ${li.droppedQty} · <b style="color:${li.returnedQty === 0 ? '#b45309' : '#005c55'};">Sisa ${li.returnedQty}</b>${li.discrepancy > 0 ? ' <b style="color:#be123c;">(Selisih ' + li.discrepancy + ')</b>' : ''}
+                            </span>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  ` : ''}
+                </div>
+              ` : `
+                <div class="px-4 py-1 text-[10px] flex items-center justify-between" style="background:#f8fafc; border-bottom:1px solid #e2e8f0; color:#64748b;">
+                  <span>Bawaan pagi belum dicatat gudang</span>
+                  ${repDivision ? `<span class="font-semibold">${window.ArbaUtils.escapeHtml(repDivision)}</span>` : ''}
+                </div>
+              `}
             ` : ''}
 
             <!-- Single Offline & Sync Progress Banner -->
@@ -365,21 +455,33 @@
                   </div>
                 ` : ''}
 
-                <!-- Outlet Selector Dropdown -->
-                <select
-                  id="pwa-outlet-select"
-                  aria-label="Pilih Outlet Mitra"
-                  class="w-full bg-white p-2.5 rounded-lg text-xs font-semibold text-slate-900 border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#005c55] cursor-pointer mb-2"
-                  style="border:1px solid #e2e8f0; width:100%;"
-                >
-                  ${outlets.map(function (o) {
-                    return `
-                      <option value="${o.code}" ${o.code === state.selectedOutletCode ? 'selected' : ''}>
-                        ${o.name} (${o.cityName})
-                      </option>
-                    `;
-                  }).join('')}
-                </select>
+                <!-- Outlet Selector Dropdown + Quick Add Unlisted Outlet -->
+                <div class="flex items-center gap-1.5 mb-2">
+                  <select
+                    id="pwa-outlet-select"
+                    aria-label="Pilih Outlet Mitra"
+                    class="flex-1 min-w-0 bg-white p-2.5 rounded-lg text-xs font-semibold text-slate-900 border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#005c55] cursor-pointer"
+                    style="border:1px solid #e2e8f0; min-width:0;"
+                  >
+                    ${outlets.map(function (o) {
+                      return `
+                        <option value="${o.code}" ${o.code === state.selectedOutletCode ? 'selected' : ''}>
+                          ${o.name} (${o.cityName})
+                        </option>
+                      `;
+                    }).join('')}
+                  </select>
+                  <button
+                    type="button"
+                    id="btn-pwa-quick-add-outlet"
+                    title="Tambah toko / apotek baru di lokasi saat ini"
+                    class="px-2.5 py-2.5 rounded-lg text-[11px] font-bold cursor-pointer shrink-0 flex items-center gap-1 whitespace-nowrap"
+                    style="background:#fff; color:#005c55; border:1px solid #99f6e4;"
+                  >
+                    <span class="material-symbols-outlined text-[15px]" aria-hidden="true">add_business</span>
+                    <span>+ Baru</span>
+                  </button>
+                </div>
 
                 <!-- Outlet Metadata & Status Konsinyasi -->
                 <div class="grid grid-cols-2 gap-2 text-xs text-slate-600 pt-1.5 border-t border-slate-200/60" style="border-top:1px solid #e2e8f0; padding-top:0.35rem;">
@@ -443,6 +545,33 @@
                         <span>Piutang aktif</span>
                         <b class="font-mono">${window.ArbaUtils.formatRupiah(currentOutlet.creditUsed)}</b>
                       </div>
+                    ` : ''}
+                    ${slowMovingItems.length > 0 ? `
+                      <button
+                        type="button"
+                        id="btn-pwa-toggle-slow-details"
+                        aria-expanded="${state.showSlowDetails ? 'true' : 'false'}"
+                        class="w-full px-3 py-1.5 flex items-center justify-between text-[11px] font-semibold cursor-pointer border-0"
+                        style="width:100%; border-top:1px solid #fde68a; background:#fffbeb; color:#92400e; text-align:left;"
+                      >
+                        <span class="flex items-center gap-1.5 min-w-0">
+                          <span class="material-symbols-outlined text-[14px] shrink-0" aria-hidden="true">hourglass_bottom</span>
+                          <span class="truncate">${slowMovingItems.length} item lambat laku di rak</span>
+                        </span>
+                        <span class="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">${state.showSlowDetails ? 'expand_less' : 'expand_more'}</span>
+                      </button>
+                      ${state.showSlowDetails ? `
+                        <div class="px-3 py-2 space-y-1 text-[11px]" style="background:#fffdf5; border-top:1px solid #fef3c7;">
+                          ${slowMovingItems.map(function (c) {
+                            return `
+                              <div class="flex items-center justify-between gap-2">
+                                <span class="truncate" style="color:#0f172a;">${window.ArbaUtils.escapeHtml(c.name)} <span style="color:#64748b;">(sisa ${c.remainingQty})</span></span>
+                                <span class="font-mono text-[10px] shrink-0" style="color:#b45309;">${c.daysInOutlet || '-'} hr</span>
+                              </div>
+                            `;
+                          }).join('')}
+                        </div>
+                      ` : ''}
                     ` : ''}
                     ${nearExpiryItems.length > 0 ? `
                       <button
@@ -586,12 +715,15 @@
                 ` : ''}
               </div>
               ` : `
-              <!-- Tab 2: Product Order Catalog -->
+              <!-- Tab 2: Cek Rak & Isi Ulang Konsinyasi -->
               <div class="space-y-2 mb-3">
                 <div class="flex items-center justify-between gap-2 mb-1.5">
-                  <span class="text-xs font-bold text-slate-800 uppercase tracking-wider whitespace-nowrap">
-                    Katalog Produk
-                  </span>
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <span class="text-xs font-bold text-slate-800 uppercase tracking-wider whitespace-nowrap">
+                      Cek Rak &amp; Isi Ulang
+                    </span>
+                    ${repDivision ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold truncate" style="background:#f0fdfa; color:#0f766e; border:1px solid #99f6e4;">${window.ArbaUtils.escapeHtml(repDivision)}</span>` : ''}
+                  </div>
                   <div class="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
@@ -608,15 +740,17 @@
                   </div>
                 </div>
 
-                <!-- Quick Category Filter Bar -->
+                <!-- Quick Category & Division Filter Bar -->
                 <div class="flex items-center gap-1 overflow-x-auto pb-1 text-xs mb-2">
                   ${[
                     { id: 'all', label: 'Semua' },
+                    consignmentItems.length > 0 ? { id: 'rak', label: 'Di Rak (' + consignmentItems.length + ')' } : null,
+                    (isKosmetikLine || isHerbalLine) ? { id: 'lini', label: 'Lini Saya' } : null,
                     { id: 'madu', label: 'Madu' },
                     { id: 'kapsul', label: 'Kapsul' },
                     { id: 'minyak', label: 'Minyak' },
                     { id: 'kosmetik', label: 'Kosmetik' }
-                  ].map(function (cat) {
+                  ].filter(Boolean).map(function (cat) {
                     var isCatActive = state.activeCategory === cat.id;
                     return `
                       <button
@@ -651,7 +785,7 @@
                   />
                 </div>
 
-                <!-- Product List with Big Touch Steppers -->
+                <!-- Product List with Bawaan Saya, Shelf Sold Check & Touch Steppers -->
                 <div class="space-y-2">
                   ${filteredProducts.map(function (prod) {
                     var qty = state.cart[prod.sku] || 0;
@@ -659,11 +793,15 @@
                     var isExpiredBlocked = window.ArbaStore && window.ArbaStore.isProductExpired && window.ArbaStore.isProductExpired(prod);
                     var isNearEd = !isExpiredBlocked && window.ArbaStore && window.ArbaStore.isProductNearExpiry && window.ArbaStore.isProductNearExpiry(prod);
                     var atMax = qty >= prod.stock || isExpiredBlocked;
-                    var consItem = (currentOutlet.consignmentItems || []).find(function (c) { return c.sku === prod.sku; });
+                    var consItem = consignmentItems.find(function (c) { return c.sku === prod.sku; });
+                    var loadItem = activeLoad && (activeLoad.items || []).find(function (li) { return li.sku === prod.sku; });
+                    var overBag = loadItem && qty > (loadItem.returnedQty || 0);
+                    var isSlowItem = consItem && consItem.velocity === 'LAMA_TIDAK_LAKU';
+                    var soldInputVal = state.soldAtOutletMap[prod.sku] !== undefined ? state.soldAtOutletMap[prod.sku] : '';
 
                     return `
                       <div
-                        class="p-2.5 rounded-xl border transition-colors flex items-center justify-between gap-2.5 mb-2 ${
+                        class="p-2.5 rounded-xl border transition-colors flex flex-col gap-2 mb-2 ${
                           isExpiredBlocked
                             ? 'bg-rose-50/70 border-rose-300 opacity-80'
                             : (qty > 0
@@ -672,89 +810,127 @@
                         }"
                         style="border: 1px solid ${isExpiredBlocked ? '#fda4af' : (qty > 0 ? '#99f6e4' : '#e2e8f0')}; background:${isExpiredBlocked ? '#fff1f2' : (qty > 0 ? '#f0fdfa' : '#fff')}; border-radius:12px; padding:0.65rem;"
                       >
-                        <div class="min-w-0 flex-1">
-                          <div class="font-semibold text-xs text-slate-900 truncate">
-                            ${window.ArbaUtils.escapeHtml(prod.name)}
-                          </div>
-                          <div class="flex items-center gap-1.5 text-[11px] text-slate-500 mt-0.5">
-                            <span class="font-mono font-semibold text-slate-800">
-                              ${window.ArbaUtils.formatRupiah(prod.unitPrice)}
-                            </span>
-                            <span>·</span>
-                            <span class="font-mono text-slate-500">Gudang: ${prod.stock}</span>
-                          </div>
-                          ${isExpiredBlocked ? `
-                            <div class="text-[10px] font-bold mt-0.5" style="color:#be123c;">⛔ Diblokir (Expired / Karantina CDOB)</div>
-                          ` : isNearEd ? `
-                            <div class="text-[10px] font-bold mt-0.5" style="color:#b45309;">⚠ Near-ED (${window.ArbaUtils.escapeHtml(prod.fefoDate)}) — Ditahan, butuh Override Admin</div>
-                          ` : ''}
-                          ${consItem ? `
-                            <div class="text-[10px] font-semibold mt-0.5 truncate" style="color:${consItem.nearExpiry ? '#be185d' : '#0f766e'};">
-                              Titipan: ${consItem.soldQty}/${consItem.consignedQty} laku · Sisa ${consItem.remainingQty}${consItem.nearExpiry ? ' · ED' : ''}
+                        <div class="flex items-center justify-between gap-2.5">
+                          <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-1 min-w-0">
+                              <span class="font-semibold text-xs text-slate-900 truncate">
+                                ${window.ArbaUtils.escapeHtml(prod.name)}
+                              </span>
+                              ${consItem ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0" style="background:#e0f2fe; color:#0369a1;">Di Rak</span>` : ''}
+                              ${isSlowItem ? `<span class="px-1 py-0.5 rounded text-[9px] font-bold shrink-0" style="background:#fef3c7; color:#92400e;">Lambat</span>` : ''}
                             </div>
-                          ` : ''}
-                          ${prod.stock === 0 ? `
-                            <div class="text-[10px] font-semibold mt-0.5" style="color:#be123c;">Stok Habis</div>
-                          ` : isLow ? `
-                            <div class="text-[10px] font-semibold mt-0.5" style="color:#ea580c;">ROP (Min ${prod.rop})</div>
-                          ` : (atMax && qty > 0 ? `
-                            <div class="text-[10px] text-amber-700 font-medium mt-0.5">Maksimal stok</div>
-                          ` : '')}
+                            <div class="flex items-center gap-1.5 text-[11px] text-slate-500 mt-0.5 flex-wrap">
+                              <span class="font-mono font-semibold text-slate-800">
+                                ${window.ArbaUtils.formatRupiah(prod.unitPrice)}
+                              </span>
+                              <span>·</span>
+                              ${loadItem ? `
+                                <span class="font-mono font-semibold" style="color:${loadItem.returnedQty === 0 ? '#b45309' : '#005c55'};">Bawaan: ${loadItem.returnedQty}</span>
+                                <span class="font-mono text-[10px] text-slate-400">(Gudang ${prod.stock})</span>
+                              ` : `
+                                <span class="font-mono text-slate-500">Gudang: ${prod.stock}</span>
+                              `}
+                            </div>
+                            ${isExpiredBlocked ? `
+                              <div class="text-[10px] font-bold mt-0.5" style="color:#be123c;">⛔ Diblokir (Expired / Karantina)</div>
+                            ` : isNearEd ? `
+                              <div class="text-[10px] font-bold mt-0.5" style="color:#b45309;">⚠ Near-ED (${window.ArbaUtils.escapeHtml(prod.fefoDate)})</div>
+                            ` : ''}
+                            ${overBag ? `
+                              <div class="text-[10px] font-semibold mt-0.5" style="color:#b45309;">Melebihi sisa bawaan (${loadItem.returnedQty} unit)</div>
+                            ` : ''}
+                            ${consItem ? `
+                              <div class="text-[10px] font-semibold mt-0.5 truncate" style="color:${consItem.nearExpiry ? '#be185d' : '#0f766e'};">
+                                Rak: sisa ${consItem.remainingQty} · tercatat laku ${consItem.soldQty}${consItem.nearExpiry ? ' · ED ' + window.ArbaUtils.escapeHtml(consItem.expiry) : ''}
+                              </div>
+                            ` : ''}
+                            ${prod.stock === 0 ? `
+                              <div class="text-[10px] font-semibold mt-0.5" style="color:#be123c;">Stok Habis</div>
+                            ` : isLow ? `
+                              <div class="text-[10px] font-semibold mt-0.5" style="color:#ea580c;">ROP (Min ${prod.rop})</div>
+                            ` : (atMax && qty > 0 ? `
+                              <div class="text-[10px] text-amber-700 font-medium mt-0.5">Maksimal stok</div>
+                            ` : '')}
+                          </div>
+
+                          <!-- Touch-Friendly Steppers (Isi Ulang Qty) -->
+                          <div class="flex flex-col items-end gap-0.5 shrink-0">
+                            <span class="text-[9px] font-semibold uppercase text-slate-400">Isi ulang</span>
+                            <div class="flex items-center gap-1 bg-slate-100 rounded-lg p-0.5" style="background:#f1f5f9; border-radius:8px; padding:2px;">
+                              <button
+                                type="button"
+                                class="btn-stepper-minus w-10 h-10 rounded-md bg-white text-slate-700 flex items-center justify-center font-bold text-base shadow-2xs hover:bg-slate-200 active:scale-95 disabled:opacity-30 cursor-pointer border-0"
+                                style="width:36px; height:36px; background:#fff; border-radius:6px; cursor:pointer;"
+                                data-sku="${prod.sku}"
+                                aria-label="Kurangi isi ulang ${window.ArbaUtils.escapeHtml(prod.name)}"
+                                ${qty === 0 ? 'disabled' : ''}
+                              >
+                                -
+                              </button>
+                              <input
+                                type="text"
+                                inputmode="numeric"
+                                pattern="[0-9]*"
+                                class="input-stepper-qty font-bold text-xs font-mono text-slate-900"
+                                style="width:44px; height:36px; text-align:center; background:${isExpiredBlocked || prod.stock === 0 ? '#f8fafc' : '#fff'}; border:1px solid #e2e8f0; border-radius:6px; padding:0 4px; outline:none;"
+                                data-sku="${prod.sku}"
+                                value="${qty}"
+                                aria-label="Kuantitas isi ulang ${window.ArbaUtils.escapeHtml(prod.name)}"
+                                ${isExpiredBlocked || prod.stock === 0 ? 'disabled' : ''}
+                              />
+                              <button
+                                type="button"
+                                class="btn-stepper-plus w-10 h-10 rounded-md bg-[#005c55] text-white flex items-center justify-center font-bold text-base shadow-2xs hover:bg-teal-800 active:scale-95 cursor-pointer border-0"
+                                style="width:36px; height:36px; background:#005c55; color:#fff; border-radius:6px; cursor:pointer;"
+                                data-sku="${prod.sku}"
+                                aria-label="Tambah isi ulang ${window.ArbaUtils.escapeHtml(prod.name)}"
+                                ${atMax ? 'disabled' : ''}
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
                         </div>
 
-                        <!-- Touch-Friendly Steppers (>= 44px hit area) -->
-                        <div class="flex items-center gap-1 bg-slate-100 rounded-lg p-0.5 shrink-0" style="background:#f1f5f9; border-radius:8px; padding:2px;">
-                          <button
-                            type="button"
-                            class="btn-stepper-minus w-10 h-10 rounded-md bg-white text-slate-700 flex items-center justify-center font-bold text-base shadow-2xs hover:bg-slate-200 active:scale-95 disabled:opacity-30 cursor-pointer border-0"
-                            style="width:36px; height:36px; background:#fff; border-radius:6px; cursor:pointer;"
-                            data-sku="${prod.sku}"
-                            aria-label="Kurangi kuantitas ${window.ArbaUtils.escapeHtml(prod.name)}"
-                            ${qty === 0 ? 'disabled' : ''}
-                          >
-                            -
-                          </button>
-                          <input
-                            type="text"
-                            inputmode="numeric"
-                            pattern="[0-9]*"
-                            class="input-stepper-qty font-bold text-xs font-mono text-slate-900"
-                            style="width:44px; height:36px; text-align:center; background:${isExpiredBlocked || prod.stock === 0 ? '#f8fafc' : '#fff'}; border:1px solid #e2e8f0; border-radius:6px; padding:0 4px; outline:none;"
-                            data-sku="${prod.sku}"
-                            value="${qty}"
-                            aria-label="Kuantitas ${window.ArbaUtils.escapeHtml(prod.name)}"
-                            ${isExpiredBlocked || prod.stock === 0 ? 'disabled' : ''}
-                          />
-                          <button
-                            type="button"
-                            class="btn-stepper-plus w-10 h-10 rounded-md bg-[#005c55] text-white flex items-center justify-center font-bold text-base shadow-2xs hover:bg-teal-800 active:scale-95 cursor-pointer border-0"
-                            style="width:36px; height:36px; background:#005c55; color:#fff; border-radius:6px; cursor:pointer;"
-                            data-sku="${prod.sku}"
-                            aria-label="Tambah kuantitas ${window.ArbaUtils.escapeHtml(prod.name)}"
-                            ${atMax ? 'disabled' : ''}
-                          >
-                            +
-                          </button>
-                        </div>
+                        ${consItem && !isExpiredBlocked ? `
+                          <div class="pt-1.5 flex items-center justify-between gap-2 text-[10px]" style="border-top:1px dashed #e2e8f0;">
+                            <span class="text-slate-600 font-medium">Cek barang laku di rak ini (maks ${consItem.remainingQty}):</span>
+                            <div class="flex items-center gap-1 shrink-0">
+                              <input
+                                type="text"
+                                inputmode="numeric"
+                                pattern="[0-9]*"
+                                class="input-sold-qty font-mono font-bold text-slate-900 text-[11px]"
+                                data-sku="${prod.sku}"
+                                data-max-sold="${consItem.remainingQty || 0}"
+                                value="${soldInputVal}"
+                                placeholder="0"
+                                aria-label="Jumlah laku di rak ${window.ArbaUtils.escapeHtml(prod.name)}"
+                                style="width:42px; height:26px; text-align:center; background:#fff; border:1px solid #cbd5e1; border-radius:6px; padding:0 4px;"
+                              />
+                              <span class="text-slate-500">laku</span>
+                            </div>
+                          </div>
+                        ` : ''}
                       </div>
                     `;
                   }).join('')}
                 </div>
               </div>
 
-              <!-- Step 3: Payment Terms, E-Signature Apoteker & Bukti Foto Etalase Offline -->
+              <!-- Step 3: Skema Kuitansi, TTD Apoteker & Bukti Foto Etalase -->
               <div class="bg-slate-50 p-3 rounded-xl border border-slate-200/80 space-y-2.5 mb-2" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:0.75rem;">
                 <div class="flex items-center justify-between text-xs mb-1">
-                  <label for="pwa-term-select" class="font-semibold text-slate-700">Skema Nota:</label>
+                  <label for="pwa-term-select" class="font-semibold text-slate-700">Skema Kuitansi:</label>
                   <select
                     id="pwa-term-select"
-                    aria-label="Pilih skema pembayaran nota"
+                    aria-label="Pilih skema pembayaran kuitansi"
                     class="bg-white px-2.5 py-1 rounded-md text-xs font-semibold text-slate-800 border border-slate-200 cursor-pointer focus:outline-none"
                     style="border:1px solid #cbd5e1;"
                   >
-                    <option value="Konsinyasi (Titip Jual)" ${state.selectedTerm === 'Konsinyasi (Titip Jual)' ? 'selected' : ''}>Konsinyasi / Titip Jual (&gt;90%)</option>
+                    <option value="Konsinyasi (Titip Jual)" ${state.selectedTerm === 'Konsinyasi (Titip Jual)' ? 'selected' : ''}>Konsinyasi (Titip Jual)</option>
+                    <option value="Cash / Tunai di Awal" ${state.selectedTerm === 'Cash / Tunai di Awal' ? 'selected' : ''}>Cash / Tunai</option>
                     <option value="Jatuh Tempo (Net 14 Hari)" ${state.selectedTerm === 'Jatuh Tempo (Net 14 Hari)' ? 'selected' : ''}>Jatuh Tempo (Net 14 Hari)</option>
-                    <option value="Cash / Tunai di Awal" ${state.selectedTerm === 'Cash / Tunai di Awal' ? 'selected' : ''}>Cash / Tunai di Awal</option>
                   </select>
                 </div>
                 <input
@@ -834,17 +1010,20 @@
               `}
             </div>
 
-            <!-- Sticky Bottom Dock: Order Checkout (Order Tab Only) + Persistent 4-Tab Mobile Navbar -->
+            <!-- Sticky Bottom Dock: Settlement & Receipt Replacement (Isi Ulang Tab Only) + 4-Tab Navbar -->
             <div class="pwa-bottom-dock">
               ${state.activePwaTab === 'order' ? `
                 <div class="bg-white px-3.5 py-2.5 flex items-center justify-between gap-3" style="border-bottom:1px solid #f1f5f9;">
                   <div>
                     <span class="text-[10px] text-slate-500 uppercase tracking-wider block font-medium">
-                      Total ${totalQuantity} Item
+                      ${isConsignmentTerm ? ('Isi ulang ' + totalQuantity + (totalSoldTracked > 0 ? ' · Laku ' + totalSoldTracked : '')) : ('Total ' + totalQuantity + ' Item')}
                     </span>
                     <span class="font-bold text-sm text-[#005c55]" style="color:${overCredit ? '#be123c' : '#005c55'};">
                       ${window.ArbaUtils.formatRupiah(totalAmount)}
                     </span>
+                    ${isConsignmentTerm && totalSoldBillable > 0 && totalSoldBillable !== totalAmount ? `
+                      <span class="text-[10px] font-semibold block" style="color:#0f766e;">Tagihan laku: ${window.ArbaUtils.formatRupiah(totalSoldBillable)}</span>
+                    ` : ''}
                     ${overCredit ? `
                       <span class="text-[10px] font-semibold block" style="color:#be123c;">Melebihi sisa plafon</span>
                     ` : ''}
@@ -853,12 +1032,12 @@
                   <button
                     id="btn-pwa-checkout"
                     ${state.isSubmitting || totalQuantity === 0 ? 'disabled' : ''}
-                    class="flex-1 py-2.5 px-4 rounded-xl bg-[#005c55] hover:bg-teal-800 text-white font-bold text-xs shadow-md active:scale-95 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5 transition-colors border-0"
-                    style="background:#005c55; color:#fff; border-radius:12px; padding:0.7rem 1rem; cursor:pointer;"
+                    class="flex-1 py-2.5 px-3 rounded-xl bg-[#005c55] hover:bg-teal-800 text-white font-bold text-xs shadow-md active:scale-95 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5 transition-colors border-0"
+                    style="background:#005c55; color:#fff; border-radius:12px; padding:0.7rem 0.85rem; cursor:pointer;"
                     type="button"
                   >
-                    <span class="material-symbols-outlined text-[16px]">send</span>
-                    <span>${state.isSubmitting ? 'Mengirim...' : 'Simpan Tagihan &amp; Nota Baru'}</span>
+                    <span class="material-symbols-outlined text-[16px]">receipt_long</span>
+                    <span>${state.isSubmitting ? 'Menyimpan...' : (isConsignmentTerm ? 'Terima Bayar &amp; Ganti Kuitansi' : 'Simpan &amp; Terbitkan Nota')}</span>
                   </button>
                 </div>
               ` : ''}
@@ -869,9 +1048,9 @@
                   <span>Kunjungan</span>
                 </button>
                 <button type="button" id="btn-pwa-nav-order" class="pwa-nav-item ${state.activePwaTab === 'order' ? 'active' : ''}" aria-current="${state.activePwaTab === 'order' ? 'page' : 'false'}">
-                  <span class="material-symbols-outlined" aria-hidden="true">shopping_cart</span>
+                  <span class="material-symbols-outlined" aria-hidden="true">inventory</span>
                   ${totalQuantity > 0 ? `<span class="pwa-nav-badge">${totalQuantity}</span>` : ''}
-                  <span>Order</span>
+                  <span>Isi Ulang</span>
                 </button>
                 <button type="button" id="btn-pwa-nav-mitra" class="pwa-nav-item ${state.activePwaTab === 'mitra' ? 'active' : ''}" aria-current="${state.activePwaTab === 'mitra' ? 'page' : 'false'}">
                   <span class="material-symbols-outlined" aria-hidden="true">store</span>
@@ -896,10 +1075,15 @@
       if (mitraMount) {
         window.ArbaViews.b2bCrmMobile.renderMobileMitraTab(mitraMount, {
           currentRep: currentRep,
+          onOpenQuickNewOutlet: function () {
+            openQuickUnlistedOutletModal(currentRep, outlets, container, currentOutlet);
+          },
           onSelectOutletForVisit: function (code) {
             state.selectedOutletCode = code;
             state.showEdDetails = false;
+            state.showSlowDetails = false;
             state.showRestockDetails = false;
+            state.soldAtOutletMap = {};
             state.activePwaTab = 'outlet';
             if (window.ArbaViews.b2bCrmMobile.resetDetail) {
               window.ArbaViews.b2bCrmMobile.resetDetail();
@@ -1038,6 +1222,24 @@
         state.cart = newCart;
         state.activePwaTab = 'order';
         window.ArbaApp.showToast('Keranjang diisi sesuai barang terjual di ' + currentOutlet.name, 'sync_saved_locally');
+        renderFieldSalesPwa(container);
+      });
+    }
+
+    // Expand/collapse Bawaan Saya & Uang Ditarik drawer
+    var btnToggleBag = container.querySelector('#btn-pwa-toggle-bag');
+    if (btnToggleBag) {
+      btnToggleBag.addEventListener('click', function () {
+        state.showBagDetails = !state.showBagDetails;
+        renderFieldSalesPwa(container);
+      });
+    }
+
+    // Expand/collapse Lambat Laku drawer
+    var btnToggleSlow = container.querySelector('#btn-pwa-toggle-slow-details');
+    if (btnToggleSlow) {
+      btnToggleSlow.addEventListener('click', function () {
+        state.showSlowDetails = !state.showSlowDetails;
         renderFieldSalesPwa(container);
       });
     }
@@ -1400,13 +1602,24 @@
       });
     }
 
+    // Quick Add Unlisted Outlet (+ Baru)
+    var btnQuickAdd = container.querySelector('#btn-pwa-quick-add-outlet');
+    if (btnQuickAdd) {
+      btnQuickAdd.addEventListener('click', function () {
+        var latestOutlets = (window.ArbaStore.getState && window.ArbaStore.getState().outlets) || [];
+        openQuickUnlistedOutletModal(ctx.currentRep, latestOutlets, container, currentOutlet);
+      });
+    }
+
     // Outlet Select
     var outletSelect = container.querySelector('#pwa-outlet-select');
     if (outletSelect) {
       outletSelect.addEventListener('change', function (e) {
         state.selectedOutletCode = e.target.value;
         state.showEdDetails = false;
+        state.showSlowDetails = false;
         state.showRestockDetails = false;
+        state.soldAtOutletMap = {};
         renderFieldSalesPwa(container);
       });
     }
@@ -1497,6 +1710,30 @@
       });
     });
 
+    // Cek barang laku di rak (soldAtOutlet) per SKU
+    var soldInputs = container.querySelectorAll('.input-sold-qty');
+    soldInputs.forEach(function (inp) {
+      inp.addEventListener('focus', function () { inp.select(); });
+      inp.addEventListener('input', function () {
+        inp.value = inp.value.replace(/\D/g, '');
+      });
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); inp.blur(); }
+      });
+      inp.addEventListener('change', function () {
+        var sku = inp.getAttribute('data-sku');
+        var maxSold = Number(inp.getAttribute('data-max-sold')) || 0;
+        var raw = inp.value.replace(/\D/g, '');
+        var val = raw ? parseInt(raw, 10) : 0;
+        if (val <= 0) {
+          delete state.soldAtOutletMap[sku];
+        } else {
+          state.soldAtOutletMap[sku] = maxSold > 0 ? Math.min(val, maxSold) : val;
+        }
+        renderFieldSalesPwa(container);
+      });
+    });
+
     // Terms Select
     var termSelect = container.querySelector('#pwa-term-select');
     if (termSelect) {
@@ -1536,6 +1773,8 @@
         var items = Object.keys(state.cart).map(function (sku) {
           var prod = products.find(function (p) { return p.sku === sku; });
           var qty = state.cart[sku];
+          var rawSold = state.soldAtOutletMap[sku];
+          var soldTracked = rawSold !== undefined ? Number(rawSold) : qty;
           return {
             sku: prod.sku.replace('SKU-', ''),
             name: prod.name,
@@ -1543,6 +1782,8 @@
             expiry: prod.fefoDate,
             fefoPriority: 'FEFO Prioritas 1',
             quantity: qty,
+            soldAtOutlet: Math.max(0, Math.min(qty, soldTracked)),
+            soldTracked: soldTracked,
             unitPrice: prod.unitPrice,
             subtotal: prod.unitPrice * qty,
             allocated: true,
@@ -1560,6 +1801,7 @@
           state.isSubmitting = false;
           state.orderNotes = '';
           state.cart = {};
+          state.soldAtOutletMap = {};
           state.signatureDataUrl = null;
           state.shelfPhotoDataUrl = null;
           state.scannedQrBatches = [];
@@ -1589,6 +1831,369 @@
     }
   }
 
+  // Modal Tambah Toko / Apotek Baru di Lapangan (Auto-GPS + Foto Depan Toko, tanpa pin manual)
+  function openQuickUnlistedOutletModal(salesRep, outlets, mainContainer, currentOutlet) {
+    var cityFallback = {
+      Solo: { lat: -7.5682, lng: 110.8091 },
+      Sukoharjo: { lat: -7.6819, lng: 110.8408 },
+      Karanganyar: { lat: -7.5965, lng: 110.9461 },
+      Klaten: { lat: -7.7056, lng: 110.6015 },
+      Boyolali: { lat: -7.5305, lng: 110.5964 },
+      Sragen: { lat: -7.4272, lng: 111.0221 }
+    };
+    var defaultCity = (currentOutlet && currentOutlet.city) || 'Solo';
+    var baseCoords = cityFallback[defaultCity] || cityFallback.Solo;
+    var capturedLat = baseCoords.lat;
+    var capturedLng = baseCoords.lng;
+    var gpsLocked = false;
+    var photoDataUrl = null;
+    var confirmedWithoutPhoto = false;
+
+    var modalHtml = `
+      <div class="modal-dialog max-w-md" style="max-width:420px;">
+        <div class="modal-header">
+          <div class="flex items-center gap-2 text-on-surface">
+            <span class="material-symbols-outlined text-primary text-[20px]">add_business</span>
+            <h3 class="font-bold text-sm">Tambah Toko / Apotek Baru</h3>
+          </div>
+          <button class="icon-btn" type="button" onclick="window.ArbaApp.closeModal()">
+            <span class="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        </div>
+
+        <form id="form-pwa-quick-outlet">
+          <div class="modal-body text-xs space-y-3">
+            <!-- Auto-GPS Status Strip (No manual coordinate pinning) -->
+            <div id="quick-gps-bar" class="px-3 py-2 rounded-lg flex items-center justify-between gap-2 text-[11px]" style="background:#f0fdfa; border:1px solid #99f6e4; color:#0f766e;">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="material-symbols-outlined text-[15px] shrink-0">my_location</span>
+                <span id="quick-gps-status" class="font-semibold truncate">Mengambil lokasi GPS perangkat...</span>
+              </div>
+              <button type="button" id="btn-quick-refresh-gps" class="px-2 py-0.5 rounded text-[10px] font-bold bg-white border-0 cursor-pointer shrink-0" style="color:#005c55;">
+                Segarkan
+              </button>
+            </div>
+
+            <!-- Nearby Duplicate Guard -->
+            <div id="quick-dup-box" style="display:none; background:#fffbeb; border:1px solid #fde68a; color:#92400e;" class="p-2.5 rounded-lg text-[11px] space-y-1.5"></div>
+
+            <!-- Store Name -->
+            <div class="space-y-1">
+              <label for="quick-outlet-name" class="font-semibold text-on-surface block">Nama Toko / Apotek *</label>
+              <input id="quick-outlet-name" type="text" required placeholder="Contoh: Apotek Berkah Kartasura" class="w-full p-2.5 rounded-lg border border-border-subtle bg-surface text-on-surface text-xs font-semibold" />
+            </div>
+
+            <!-- City & Type -->
+            <div class="grid grid-cols-2 gap-2">
+              <div class="space-y-1">
+                <label for="quick-outlet-city" class="font-semibold text-on-surface block">Kota / Wilayah</label>
+                <select id="quick-outlet-city" class="w-full p-2 rounded-lg border border-border-subtle bg-surface text-on-surface text-xs">
+                  <option value="Solo" ${defaultCity === 'Solo' ? 'selected' : ''}>Surakarta / Solo</option>
+                  <option value="Sukoharjo" ${defaultCity === 'Sukoharjo' ? 'selected' : ''}>Sukoharjo</option>
+                  <option value="Karanganyar" ${defaultCity === 'Karanganyar' ? 'selected' : ''}>Karanganyar</option>
+                  <option value="Klaten" ${defaultCity === 'Klaten' ? 'selected' : ''}>Klaten</option>
+                  <option value="Boyolali" ${defaultCity === 'Boyolali' ? 'selected' : ''}>Boyolali</option>
+                  <option value="Sragen" ${defaultCity === 'Sragen' ? 'selected' : ''}>Sragen</option>
+                </select>
+              </div>
+              <div class="space-y-1">
+                <label for="quick-outlet-type" class="font-semibold text-on-surface block">Tipe Toko</label>
+                <select id="quick-outlet-type" class="w-full p-2 rounded-lg border border-border-subtle bg-surface text-on-surface text-xs">
+                  <option value="Apotek Mandiri">Apotek Mandiri</option>
+                  <option value="Toko Obat / Herbal">Toko Obat / Herbal</option>
+                  <option value="Minimarket">Minimarket / Ritel</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Courier-Style Storefront Photo (Strongly Prompted) -->
+            <div id="quick-photo-box" class="p-2.5 rounded-xl space-y-2" style="background:#f8fafc; border:1.5px dashed #94a3b8;">
+              <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="font-bold text-slate-900 flex items-center gap-1 text-[11px]">
+                    <span class="material-symbols-outlined text-[15px] text-teal-700">photo_camera</span>
+                    <span>Foto Depan Toko / Etalase</span>
+                  </div>
+                  <div id="quick-photo-status" class="text-[10px] text-slate-500">Disarankan untuk verifikasi lokasi kunjungan</div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <label for="quick-outlet-photo-file" class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold cursor-pointer" style="background:#005c55; color:#fff;">
+                    Ambil Foto
+                  </label>
+                  <input id="quick-outlet-photo-file" type="file" accept="image/*" capture="environment" style="display:none;" />
+                  <button type="button" id="btn-quick-outlet-sample-photo" class="px-2 py-1.5 rounded-lg text-[10px] font-semibold cursor-pointer border-0" style="background:#e2e8f0; color:#334155;" title="Gunakan foto contoh (jika tanpa kamera)">
+                    Contoh
+                  </button>
+                </div>
+              </div>
+              <div id="quick-photo-preview-wrap" style="display:none;" class="rounded-lg overflow-hidden border border-slate-200">
+                <img id="quick-photo-preview-img" src="" alt="Foto Depan Toko" style="width:100%; height:96px; object-fit:cover; display:block;" />
+              </div>
+            </div>
+
+            <div id="quick-photo-warn" style="display:none; background:#fffbeb; border:1px solid #fde68a; color:#92400e;" class="p-2 rounded-lg text-[11px] font-semibold">
+              Belum ada foto depan toko. Ambil foto dulu untuk bukti lokasi, atau tap <b>Simpan &amp; Pilih Outlet</b> sekali lagi untuk lanjut tanpa foto.
+            </div>
+
+            <!-- Optional Advanced Details (Collapsed by default; Term defaults to Konsinyasi) -->
+            <details class="rounded-lg p-2.5" style="background:#f8fafc; border:1px solid #e2e8f0;">
+              <summary class="text-[11px] font-bold text-slate-700 cursor-pointer">Detail Lanjutan (Opsional)</summary>
+              <div class="space-y-2 mt-2.5">
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label for="quick-outlet-pic" class="font-semibold text-on-surface block text-[11px] mb-0.5">PIC / Apoteker</label>
+                    <input id="quick-outlet-pic" type="text" placeholder="Nama PIC" class="w-full p-2 rounded-lg border border-border-subtle bg-white text-xs" />
+                  </div>
+                  <div>
+                    <label for="quick-outlet-phone" class="font-semibold text-on-surface block text-[11px] mb-0.5">No. WhatsApp</label>
+                    <input id="quick-outlet-phone" type="tel" placeholder="08xxxxxxxxxx" class="w-full p-2 rounded-lg border border-border-subtle bg-white text-xs font-mono" />
+                  </div>
+                </div>
+                <div>
+                  <label for="quick-outlet-address" class="font-semibold text-on-surface block text-[11px] mb-0.5">Alamat / Patokan</label>
+                  <input id="quick-outlet-address" type="text" placeholder="Jl. Raya / patokan sekitar..." class="w-full p-2 rounded-lg border border-border-subtle bg-white text-xs" />
+                </div>
+                <div>
+                  <label for="quick-outlet-terms" class="font-semibold text-on-surface block text-[11px] mb-0.5">Skema Pembayaran</label>
+                  <select id="quick-outlet-terms" class="w-full p-2 rounded-lg border border-border-subtle bg-white text-xs">
+                    <option value="Konsinyasi (Titip Jual)" selected>Konsinyasi (Titip Jual)</option>
+                    <option value="Net 14 Hari">Net 14 Hari</option>
+                    <option value="Net 30 Hari">Net 30 Hari</option>
+                    <option value="COD Cash">COD / Cash</option>
+                  </select>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline" onclick="window.ArbaApp.closeModal()">Batal</button>
+            <button type="submit" id="btn-quick-outlet-submit" class="btn btn-primary">Simpan &amp; Pilih Outlet</button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    window.ArbaApp.openModal(modalHtml);
+
+    setTimeout(function () {
+      var gpsStatusEl = document.getElementById('quick-gps-status');
+      var dupBoxEl = document.getElementById('quick-dup-box');
+      var nameEl = document.getElementById('quick-outlet-name');
+      var cityEl = document.getElementById('quick-outlet-city');
+      var photoFileEl = document.getElementById('quick-outlet-photo-file');
+      var sampleBtn = document.getElementById('btn-quick-outlet-sample-photo');
+      var photoBox = document.getElementById('quick-photo-box');
+      var photoStatus = document.getElementById('quick-photo-status');
+      var previewWrap = document.getElementById('quick-photo-preview-wrap');
+      var previewImg = document.getElementById('quick-photo-preview-img');
+      var photoWarn = document.getElementById('quick-photo-warn');
+      var formEl = document.getElementById('form-pwa-quick-outlet');
+
+      function updateDuplicateSuggestions() {
+        if (!dupBoxEl) return;
+        var qName = nameEl ? nameEl.value.trim().toLowerCase() : '';
+        var matches = [];
+        (outlets || []).forEach(function (o) {
+          var coords = window.ArbaStore.getOutletCoordinates
+            ? window.ArbaStore.getOutletCoordinates(o)
+            : { lat: o.lat, lng: o.lng };
+          var distM = null;
+          if (gpsLocked && coords && coords.lat && coords.lng && window.ArbaStore.haversineKm) {
+            distM = Math.round(window.ArbaStore.haversineKm(capturedLat, capturedLng, coords.lat, coords.lng) * 1000);
+          }
+          var nearDist = distM !== null && distM <= 150;
+          var nameHit = qName.length >= 4 && o.name.toLowerCase().indexOf(qName) !== -1;
+          if (nearDist || nameHit) {
+            matches.push({ outlet: o, distM: distM });
+          }
+        });
+
+        if (matches.length === 0) {
+          dupBoxEl.style.display = 'none';
+          dupBoxEl.innerHTML = '';
+          return;
+        }
+
+        dupBoxEl.style.display = 'block';
+        dupBoxEl.style.background = '#fffbeb';
+        dupBoxEl.style.border = '1px solid #fde68a';
+        dupBoxEl.style.color = '#92400e';
+        dupBoxEl.innerHTML = '<div class="font-bold">Outlet sudah ada di dekat sini / mirip:</div>' +
+          matches.slice(0, 2).map(function (m) {
+            var distTxt = m.distM !== null ? (' (' + m.distM + 'm)') : '';
+            return '<div class="flex items-center justify-between gap-2 pt-1">' +
+              '<span class="truncate">' + window.ArbaUtils.escapeHtml(m.outlet.name) + distTxt + '</span>' +
+              '<button type="button" class="btn-quick-pick-existing px-2 py-0.5 rounded font-bold border-0 cursor-pointer shrink-0" style="background:#005c55; color:#fff;" data-code="' + window.ArbaUtils.escapeHtml(m.outlet.code) + '">Pakai ini</button>' +
+              '</div>';
+          }).join('');
+
+        dupBoxEl.querySelectorAll('.btn-quick-pick-existing').forEach(function (btn) {
+          btn.onclick = function () {
+            var pickedCode = btn.getAttribute('data-code');
+            state.selectedOutletCode = pickedCode;
+            state.showEdDetails = false;
+            state.showRestockDetails = false;
+            state.activePwaTab = 'outlet';
+            if (window.ArbaViews.b2bCrmMobile && window.ArbaViews.b2bCrmMobile.resetDetail) {
+              window.ArbaViews.b2bCrmMobile.resetDetail();
+            }
+            window.ArbaApp.closeModal();
+            var matchO = (outlets || []).find(function (o) { return o.code === pickedCode; });
+            if (matchO && window.ArbaStore.setSelectedOutletId) {
+              window.ArbaStore.setSelectedOutletId(matchO.id);
+            } else if (mainContainer) {
+              renderFieldSalesPwa(mainContainer);
+            }
+          };
+        });
+      }
+
+      function captureDeviceGps() {
+        if (gpsStatusEl) gpsStatusEl.textContent = 'Mengambil lokasi GPS perangkat...';
+        if (typeof navigator !== 'undefined' && navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            function (pos) {
+              capturedLat = Number(pos.coords.latitude.toFixed(5));
+              capturedLng = Number(pos.coords.longitude.toFixed(5));
+              gpsLocked = true;
+              if (gpsStatusEl) gpsStatusEl.textContent = 'GPS Terkunci (' + capturedLat.toFixed(4) + ', ' + capturedLng.toFixed(4) + ')';
+              updateDuplicateSuggestions();
+            },
+            function () {
+              var c = (cityEl && cityFallback[cityEl.value]) || baseCoords;
+              capturedLat = c.lat;
+              capturedLng = c.lng;
+              gpsLocked = false;
+              if (gpsStatusEl) gpsStatusEl.textContent = 'GPS perangkat nonaktif · pakai titik kota';
+              updateDuplicateSuggestions();
+            },
+            { enableHighAccuracy: true, timeout: 4000, maximumAge: 60000 }
+          );
+        } else {
+          if (gpsStatusEl) gpsStatusEl.textContent = 'GPS tidak tersedia · pakai titik kota';
+        }
+      }
+
+      function applyCapturedPhoto(dataUrl, label) {
+        photoDataUrl = dataUrl;
+        confirmedWithoutPhoto = false;
+        if (photoWarn) photoWarn.style.display = 'none';
+        if (photoBox) {
+          photoBox.style.border = '1.5px solid #6ee7b7';
+          photoBox.style.background = '#ecfdf5';
+        }
+        if (photoStatus) photoStatus.textContent = label || '✓ Foto depan toko siap dilampirkan';
+        var safeUrl = window.ArbaUtils.safeImageDataUrl(dataUrl);
+        if (previewImg && previewWrap && safeUrl) {
+          previewImg.src = safeUrl;
+          previewWrap.style.display = 'block';
+        }
+      }
+
+      captureDeviceGps();
+      if (nameEl) {
+        setTimeout(function () { nameEl.focus(); }, 40);
+        nameEl.oninput = updateDuplicateSuggestions;
+      }
+      if (cityEl) {
+        cityEl.onchange = function () {
+          if (!gpsLocked) {
+            var c = cityFallback[cityEl.value] || cityFallback.Solo;
+            capturedLat = c.lat;
+            capturedLng = c.lng;
+          }
+        };
+      }
+
+      var refreshBtn = document.getElementById('btn-quick-refresh-gps');
+      if (refreshBtn) refreshBtn.onclick = captureDeviceGps;
+
+      if (photoFileEl) {
+        photoFileEl.onchange = function (e) {
+          var f = e.target.files && e.target.files[0];
+          if (!f) return;
+          var r = new FileReader();
+          r.onload = function (ev) {
+            applyCapturedPhoto(ev.target.result, '✓ Foto toko terunggah');
+          };
+          r.readAsDataURL(f);
+        };
+      }
+
+      if (sampleBtn && window.ArbaAdvanced) {
+        sampleBtn.onclick = function () {
+          var nm = (nameEl && nameEl.value.trim()) || 'Outlet Baru';
+          applyCapturedPhoto(
+            window.ArbaAdvanced.generateSampleShelfPhotoDataUrl(nm, salesRep),
+            '✓ Foto contoh terlampir'
+          );
+        };
+      }
+
+      if (formEl) {
+        formEl.onsubmit = function (e) {
+          e.preventDefault();
+          if (!photoDataUrl && !confirmedWithoutPhoto) {
+            confirmedWithoutPhoto = true;
+            if (photoWarn) photoWarn.style.display = 'block';
+            return;
+          }
+
+          var nameVal = nameEl ? nameEl.value.trim() : '';
+          if (!nameVal) return;
+          var cityVal = cityEl ? cityEl.value : 'Solo';
+          var typeEl = document.getElementById('quick-outlet-type');
+          var picEl = document.getElementById('quick-outlet-pic');
+          var phoneEl = document.getElementById('quick-outlet-phone');
+          var addrEl = document.getElementById('quick-outlet-address');
+          var termsEl = document.getElementById('quick-outlet-terms');
+          var addrVal = (addrEl && addrEl.value.trim()) || (cityVal + ' (GPS: ' + capturedLat.toFixed(4) + ', ' + capturedLng.toFixed(4) + ')');
+
+          window.ArbaStore.addOutlet({
+            name: nameVal,
+            type: typeEl ? typeEl.value : 'Apotek Mandiri',
+            city: cityVal,
+            cityName: cityVal === 'Solo' ? 'Surakarta' : cityVal,
+            lat: capturedLat,
+            lng: capturedLng,
+            salesRep: salesRep,
+            picName: (picEl && picEl.value.trim()) || 'PIC Toko',
+            picPhone: (phoneEl && phoneEl.value.trim()) || '62812000000',
+            address: addrVal,
+            terms: (termsEl && termsEl.value) || 'Konsinyasi (Titip Jual)'
+          });
+
+          var latestOutlets = window.ArbaStore.getState().outlets || [];
+          var created = latestOutlets[0];
+          var now = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+          if (created) {
+            state.selectedOutletCode = created.code;
+            state.gpsOutletCode = created.code;
+          }
+          state.gpsCheckedIn = true;
+          state.gpsDistance = gpsLocked ? 5 : 12;
+          state.gpsCoords = capturedLat.toFixed(5) + ', ' + capturedLng.toFixed(5) + (gpsLocked ? ' (GPS Perangkat)' : ' (Titik Kota)');
+          state.checkinTime = now + ' WIB';
+          state.geofenceReason = '';
+          state.showEdDetails = false;
+          state.showRestockDetails = false;
+          state.activePwaTab = 'outlet';
+          if (photoDataUrl) {
+            state.shelfPhotoDataUrl = photoDataUrl;
+          }
+          if (window.ArbaViews.b2bCrmMobile && window.ArbaViews.b2bCrmMobile.resetDetail) {
+            window.ArbaViews.b2bCrmMobile.resetDetail();
+          }
+
+          window.ArbaApp.closeModal();
+          var mc = mainContainer || document.getElementById('main-view-container');
+          if (mc) renderFieldSalesPwa(mc);
+        };
+      }
+    }, 30);
+  }
+
   // Modal Pencatatan Kunjungan Tanpa Order (Canvassing / Visit-Only Log)
   function openVisitOnlyModal(outlet, salesRep, isCheckedIn) {
     var labels = window.ArbaStore.visitOutcomeLabels || {
@@ -1606,6 +2211,9 @@
       })
       .join('');
 
+    var visitPhotoUrl = null;
+    var resolvedDist = isCheckedIn ? state.gpsDistance : null;
+
     var modalHtml = `
       <div class="modal-dialog max-w-md" style="max-width:420px;">
         <div class="modal-header">
@@ -1613,7 +2221,7 @@
             <span class="material-symbols-outlined text-primary text-[20px]">where_to_vote</span>
             <h3 class="font-bold text-sm">Catat Kunjungan Tanpa Order (Canvassing)</h3>
           </div>
-          <button class="icon-btn" onclick="window.ArbaApp.closeModal()">
+          <button class="icon-btn" type="button" onclick="window.ArbaApp.closeModal()">
             <span class="material-symbols-outlined text-[18px]">close</span>
           </button>
         </div>
@@ -1621,7 +2229,7 @@
         <div class="modal-body text-xs space-y-3">
           <div class="bg-surface-container-low p-3 rounded-lg border border-border-subtle/60 space-y-1">
             <div class="font-semibold text-on-surface">${window.ArbaUtils.escapeHtml(outlet.name)} (${window.ArbaUtils.escapeHtml(outlet.cityName)})</div>
-            <div class="text-on-surface-variant">Sales Rep: <b>${window.ArbaUtils.escapeHtml(salesRep)}</b> · GPS: <b>${isCheckedIn ? state.gpsDistance + 'm (Terverifikasi)' : 'Check-in Otomatis'}</b></div>
+            <div class="text-on-surface-variant">Sales Rep: <b>${window.ArbaUtils.escapeHtml(salesRep)}</b> · GPS: <b id="visit-only-gps-label">${isCheckedIn ? state.gpsDistance + 'm (Terverifikasi)' : 'Mengambil GPS perangkat...'}</b></div>
           </div>
 
           <div class="space-y-1">
@@ -1631,11 +2239,32 @@
             </select>
           </div>
 
+          <!-- Bukti Foto Lokasi / Rak (Verifikasi Kunjungan) -->
+          <div class="p-2.5 rounded-lg border border-border-subtle bg-surface-container-low space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-semibold text-on-surface flex items-center gap-1">
+                  <span class="material-symbols-outlined text-[15px] text-primary">photo_camera</span>
+                  <span>Foto Bukti Kunjungan</span>
+                </div>
+                <div id="visit-only-photo-status" class="text-[10px] text-on-surface-variant">Opsional · disarankan untuk verifikasi lokasi</div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <label for="visit-only-photo-file" class="px-2.5 py-1 rounded bg-primary text-white text-[10px] font-bold cursor-pointer">Ambil Foto</label>
+                <input id="visit-only-photo-file" type="file" accept="image/*" capture="environment" style="display:none;" />
+                <button type="button" id="btn-visit-only-sample-photo" class="px-2 py-1 rounded bg-surface-container text-on-surface text-[10px] font-semibold cursor-pointer border-0">Contoh</button>
+              </div>
+            </div>
+            <div id="visit-only-photo-preview-wrap" style="display:none;" class="rounded-lg overflow-hidden border border-border-subtle">
+              <img id="visit-only-photo-preview-img" src="" alt="Bukti Kunjungan" style="width:100%; height:84px; object-fit:cover; display:block;" />
+            </div>
+          </div>
+
           <div class="space-y-1">
             <label class="font-semibold text-on-surface block">Catatan Kunjungan / Temuan Rak &amp; Faktur</label>
             <textarea
               id="visit-only-notes"
-              rows="3"
+              rows="2"
               placeholder="Contoh: Stok Madu Randu di etalase masih 18 botol, jadwal repeat order 5 hari lagi..."
               class="w-full p-2.5 rounded-lg border border-border-subtle bg-surface text-on-surface text-xs"
             ></textarea>
@@ -1657,15 +2286,82 @@
     window.ArbaApp.openModal(modalHtml);
 
     setTimeout(function () {
+      var gpsLabel = document.getElementById('visit-only-gps-label');
+      if (!isCheckedIn && typeof navigator !== 'undefined' && navigator.geolocation) {
+        var targetCoords = window.ArbaStore.getOutletCoordinates
+          ? window.ArbaStore.getOutletCoordinates(outlet)
+          : { lat: outlet.lat || -7.5682, lng: outlet.lng || 110.8091 };
+        navigator.geolocation.getCurrentPosition(
+          function (pos) {
+            var realKm = window.ArbaStore.haversineKm
+              ? window.ArbaStore.haversineKm(pos.coords.latitude, pos.coords.longitude, targetCoords.lat, targetCoords.lng)
+              : 0.012;
+            resolvedDist = Math.max(4, Math.round(realKm * 1000));
+            if (gpsLabel) gpsLabel.textContent = resolvedDist + 'm (GPS Perangkat)';
+          },
+          function () {
+            resolvedDist = Math.floor(8 + Math.random() * 12);
+            if (gpsLabel) gpsLabel.textContent = resolvedDist + 'm (Check-in Otomatis)';
+          },
+          { enableHighAccuracy: true, timeout: 2500, maximumAge: 60000 }
+        );
+      } else if (!isCheckedIn && gpsLabel) {
+        resolvedDist = Math.floor(8 + Math.random() * 12);
+        gpsLabel.textContent = resolvedDist + 'm (Check-in Otomatis)';
+      }
+
+      var photoFile = document.getElementById('visit-only-photo-file');
+      var sampleBtn = document.getElementById('btn-visit-only-sample-photo');
+      var photoStatus = document.getElementById('visit-only-photo-status');
+      var previewWrap = document.getElementById('visit-only-photo-preview-wrap');
+      var previewImg = document.getElementById('visit-only-photo-preview-img');
+
+      function setVisitPhoto(url, text) {
+        visitPhotoUrl = url;
+        if (photoStatus) photoStatus.textContent = text || '✓ Foto bukti kunjungan siap dilampirkan';
+        var safeUrl = window.ArbaUtils.safeImageDataUrl(url);
+        if (previewImg && previewWrap && safeUrl) {
+          previewImg.src = safeUrl;
+          previewWrap.style.display = 'block';
+        }
+      }
+
+      if (photoFile) {
+        photoFile.onchange = function (e) {
+          var f = e.target.files && e.target.files[0];
+          if (!f) return;
+          var r = new FileReader();
+          r.onload = function (ev) {
+            setVisitPhoto(ev.target.result, '✓ Foto bukti kunjungan terunggah');
+          };
+          r.readAsDataURL(f);
+        };
+      }
+
+      if (sampleBtn && window.ArbaAdvanced) {
+        sampleBtn.onclick = function () {
+          setVisitPhoto(
+            window.ArbaAdvanced.generateSampleShelfPhotoDataUrl('KUNJUNGAN ' + outlet.name, salesRep),
+            '✓ Foto bukti contoh terlampir'
+          );
+        };
+      }
+
       var btnSave = document.getElementById('btn-save-visit-only');
       if (btnSave) {
         btnSave.onclick = function () {
           var outcomeEl = document.getElementById('visit-only-outcome');
           var notesEl = document.getElementById('visit-only-notes');
-          var dist = isCheckedIn ? state.gpsDistance : Math.floor(8 + Math.random() * 12);
+          var dist = resolvedDist !== null ? resolvedDist : (isCheckedIn ? state.gpsDistance : Math.floor(8 + Math.random() * 12));
           state.gpsCheckedIn = true;
           state.gpsOutletCode = outlet.code;
           state.gpsDistance = dist;
+
+          var rawNote = notesEl ? notesEl.value.trim() : '';
+          var verificationSuffix = visitPhotoUrl ? ('[Foto Bukti Terlampir · GPS ' + dist + 'm]') : '';
+          var finalNotes = rawNote
+            ? (verificationSuffix ? rawNote + ' ' + verificationSuffix : rawNote)
+            : verificationSuffix;
 
           window.ArbaStore.logFieldVisit({
             salesRep: salesRep,
@@ -1675,7 +2371,7 @@
             gpsDistance: dist,
             geofenceValid: dist <= 200,
             geofenceReason: state.geofenceReason || '',
-            notes: notesEl ? notesEl.value.trim() : ''
+            notes: finalNotes
           });
 
           window.ArbaApp.closeModal();
@@ -1686,18 +2382,24 @@
     }, 30);
   }
 
-  // 58mm Mobile Thermal Receipt Modal
+  // 58mm Mobile Thermal Receipt Modal (Kuitansi Pengganti Konsinyasi / Nota)
   function openThermalReceiptModal(outlet, items, totalAmount, salesRepName, signatureDataUrl, shelfPhotoDataUrl) {
     var appSt = window.ArbaStore.getState();
     var isOnline = appSt.isOnline;
     var activeSales = salesRepName || appSt.currentSalesRep || 'Budi Santoso';
+    var isConsign = /Konsinyasi/i.test(state.selectedTerm);
+    var repLoad = (appSt.salesLoadings || []).find(function (l) { return l.salesRep === activeSales; });
+    var bagLeft = repLoad ? (repLoad.items || []).reduce(function (s, it) { return s + (Number(it.returnedQty) || 0); }, 0) : null;
+    var soldAmount = items.reduce(function (s, it) {
+      return s + (Number(it.soldTracked || 0) * Number(it.unitPrice || 0));
+    }, 0);
 
     var modalHtml = `
       <div class="modal-dialog max-w-sm" style="max-width:380px;">
         <div class="modal-header">
           <div class="flex items-center gap-2 text-slate-900">
             <span class="material-symbols-outlined text-emerald-600 text-[20px]">check_circle</span>
-            <h3 class="font-bold text-xs">Pesanan Berhasil Disimpan</h3>
+            <h3 class="font-bold text-xs">${isConsign ? 'Kuitansi Konsinyasi Baru Diterbitkan' : 'Nota Berhasil Disimpan'}</h3>
           </div>
           <button class="icon-btn" onclick="window.ArbaApp.closeModal()">
             <span class="material-symbols-outlined text-[18px]">close</span>
@@ -1709,30 +2411,42 @@
           <div class="bg-slate-50 p-3.5 rounded-xl border border-dashed border-slate-300 font-mono text-[11px] text-slate-800 space-y-1.5 leading-tight" style="background:#f8fafc; border:1px dashed #cbd5e1; font-family:monospace; padding:0.875rem;">
             <div class="text-center pb-1 border-b border-dashed border-slate-300 text-center" style="border-bottom:1px dashed #cbd5e1; padding-bottom:0.35rem;">
               <div class="font-bold text-xs">CV ARBA'IN SURAKARTA</div>
-              <div class="text-[10px] text-slate-500">Distributor Logistik Farmasi Herbal</div>
+              <div class="text-[10px] text-slate-500">${isConsign ? 'KUITANSI PENGGANTI KONSINYASI' : 'Distributor Produk Herbal Solo Raya'}</div>
             </div>
 
             <div class="text-[10px] py-1 border-b border-dashed border-slate-300 space-y-0.5 text-slate-600" style="border-bottom:1px dashed #cbd5e1; padding:0.35rem 0;">
               <div>Outlet: <b>${window.ArbaUtils.escapeHtml(outlet.name)}</b></div>
               <div>Sales: ${window.ArbaUtils.escapeHtml(activeSales)} (${window.ArbaUtils.escapeHtml(state.checkinTime)})</div>
               <div>Status: ${isOnline ? 'Tersinkron ke Pusat' : 'Tersimpan Offline'}</div>
-              <div>Termin: ${window.ArbaUtils.escapeHtml(state.selectedTerm)}</div>
+              <div>Skema: ${window.ArbaUtils.escapeHtml(state.selectedTerm)}</div>
+              ${bagLeft !== null ? `<div>Sisa Bawaan Sales: <b>${bagLeft} unit</b></div>` : ''}
             </div>
 
             <div class="py-1 space-y-1" style="padding:0.35rem 0;">
               ${items.map(function (it) {
+                var soldNote = (isConsign && it.soldTracked !== undefined && it.soldTracked !== it.quantity)
+                  ? ' (laku ' + it.soldTracked + ')'
+                  : '';
                 return `
                   <div class="flex justify-between" style="display:flex; justify-content:space-between;">
-                    <span class="truncate max-w-[170px]">${window.ArbaUtils.escapeHtml(it.name)} x${it.quantity}</span>
+                    <span class="truncate max-w-[180px]">${window.ArbaUtils.escapeHtml(it.name)} x${it.quantity}${soldNote}</span>
                     <span class="font-semibold">${window.ArbaUtils.formatRupiah(it.subtotal)}</span>
                   </div>
                 `;
               }).join('')}
             </div>
 
-            <div class="pt-1.5 border-t border-dashed border-slate-300 flex justify-between font-bold text-xs text-slate-900" style="border-top:1px dashed #cbd5e1; padding-top:0.35rem; display:flex; justify-content:space-between;">
-              <span>TOTAL:</span>
-              <span>${window.ArbaUtils.formatRupiah(totalAmount)}</span>
+            <div class="pt-1.5 border-t border-dashed border-slate-300 space-y-0.5 text-xs text-slate-900" style="border-top:1px dashed #cbd5e1; padding-top:0.35rem;">
+              <div class="flex justify-between font-bold" style="display:flex; justify-content:space-between;">
+                <span>${isConsign ? 'NILAI KUITANSI:' : 'TOTAL:'}</span>
+                <span>${window.ArbaUtils.formatRupiah(totalAmount)}</span>
+              </div>
+              ${isConsign && soldAmount > 0 && soldAmount !== totalAmount ? `
+                <div class="flex justify-between text-[10px] text-teal-800" style="display:flex; justify-content:space-between;">
+                  <span>Tagihan Barang Laku:</span>
+                  <span>${window.ArbaUtils.formatRupiah(soldAmount)}</span>
+                </div>
+              ` : ''}
             </div>
 
             ${window.ArbaUtils.safeImageDataUrl(signatureDataUrl) ? `
@@ -1753,7 +2467,7 @@
               style="background:#059669; color:#fff;"
             >
               <span class="material-symbols-outlined text-[16px]">share</span>
-              <span>Kirim Bukti via WhatsApp Apotek</span>
+              <span>Kirim Kuitansi via WhatsApp Apotek</span>
             </button>
             <div class="flex gap-2">
               <button
@@ -1762,7 +2476,7 @@
                 class="flex-1 py-2 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer border-0"
               >
                 <span class="material-symbols-outlined text-[15px]">print</span>
-                <span>Cetak Struk</span>
+                <span>Cetak Kuitansi</span>
               </button>
               <button
                 id="btn-thermal-done"
@@ -1785,10 +2499,12 @@
       if (btnWa) {
         btnWa.onclick = function () {
           var itemsText = items.map(function (it) {
-            return `• ${it.name}: ${it.quantity} unit (${window.ArbaUtils.formatRupiah(it.subtotal)})`;
+            var sTxt = (isConsign && it.soldTracked !== undefined && it.soldTracked !== it.quantity) ? ' (laku ' + it.soldTracked + ')' : '';
+            return `• ${it.name}: isi ulang ${it.quantity} unit${sTxt} (${window.ArbaUtils.formatRupiah(it.subtotal)})`;
           }).join('%0A');
 
-          var msg = `*SURAT PESANAN B2B - CV ARBA'IN*%0AOutlet: ${outlet.name}%0ATanggal: ${new Date().toLocaleDateString('id-ID')}%0ASales: ${activeSales}%0ATermin: ${state.selectedTerm}%0A%0A*Rincian Produk:*%0A${itemsText}%0A%0A*Total: ${window.ArbaUtils.formatRupiah(totalAmount)}*%0A_Garansi resmi CDOB & FEFO CV Arba'in_`;
+          var headerTitle = isConsign ? '*KUITANSI PENGGANTI KONSINYASI - CV ARBA\'IN*' : '*NOTA PENJUALAN - CV ARBA\'IN*';
+          var msg = `${headerTitle}%0AOutlet: ${outlet.name}%0ATanggal: ${new Date().toLocaleDateString('id-ID')}%0ASales: ${activeSales}%0ASkema: ${state.selectedTerm}%0A%0A*Rincian:*%0A${itemsText}%0A%0A*Nilai Kuitansi: ${window.ArbaUtils.formatRupiah(totalAmount)}*`;
           window.open(`https://wa.me/?text=${msg}`, '_blank');
         };
       }

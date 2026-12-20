@@ -2091,7 +2091,15 @@
 
     // Bind Directory Events
     var btnNew = container.querySelector('#btn-pwa-crm-new-outlet');
-    if (btnNew) btnNew.onclick = function () { openNewOutletModal(); };
+    if (btnNew) {
+      btnNew.onclick = function () {
+        if (opts && typeof opts.onOpenQuickNewOutlet === 'function') {
+          opts.onOpenQuickNewOutlet();
+        } else {
+          openNewOutletModal();
+        }
+      };
+    }
 
     var btnRoute = container.querySelector('#btn-pwa-crm-route');
     if (btnRoute && window.ArbaAdvanced) {
