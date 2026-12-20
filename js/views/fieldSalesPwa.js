@@ -847,14 +847,16 @@
                       >
                         <div class="flex items-center justify-between gap-2.5">
                           <div class="min-w-0 flex-1">
-                            <div class="flex items-center gap-1 min-w-0">
-                              <span class="font-semibold text-xs text-slate-900 truncate">
-                                ${window.ArbaUtils.escapeHtml(prod.name)}
-                              </span>
-                              ${consItem ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold shrink-0" style="background:#e0f2fe; color:#0369a1;">Di Rak</span>` : ''}
-                              ${isSlowItem ? `<span class="px-1 py-0.5 rounded text-[9px] font-bold shrink-0" style="background:#fef3c7; color:#92400e;">Lambat</span>` : ''}
+                            <div class="font-semibold text-xs text-slate-900 leading-snug">
+                              ${window.ArbaUtils.escapeHtml(prod.name)}
                             </div>
-                            <div class="flex items-center gap-1.5 text-[11px] text-slate-500 mt-0.5 flex-wrap">
+                            ${(consItem || isSlowItem) ? `
+                              <div class="flex items-center gap-1 mt-1 flex-wrap">
+                                ${consItem ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold" style="background:#e0f2fe; color:#0369a1;">Di Rak</span>` : ''}
+                                ${isSlowItem ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold" style="background:#fef3c7; color:#92400e;">Lambat</span>` : ''}
+                              </div>
+                            ` : ''}
+                            <div class="flex items-center gap-1.5 text-[11px] text-slate-500 mt-1 flex-wrap">
                               <span class="font-mono font-semibold text-slate-800">
                                 ${window.ArbaUtils.formatRupiah(prod.unitPrice)}
                               </span>
@@ -875,7 +877,7 @@
                               <div class="text-[10px] font-semibold mt-0.5" style="color:#b45309;">Melebihi sisa bawaan (${loadItem.returnedQty} unit)</div>
                             ` : ''}
                             ${consItem ? `
-                              <div class="text-[10px] font-semibold mt-0.5 truncate" style="color:${consItem.nearExpiry ? '#be185d' : '#0f766e'};">
+                              <div class="text-[10px] font-semibold mt-0.5 leading-snug" style="color:${consItem.nearExpiry ? '#be185d' : '#0f766e'};">
                                 Rak: sisa ${consItem.remainingQty} · tercatat laku ${consItem.soldQty}${consItem.nearExpiry ? ' · ED ' + window.ArbaUtils.escapeHtml(consItem.expiry) : ''}
                               </div>
                             ` : ''}
@@ -888,42 +890,22 @@
                             ` : '')}
                           </div>
 
-                          <!-- Touch-Friendly Steppers (Isi Ulang Qty) -->
+                          <!-- Direct Phone Numpad Input (Isi Ulang Qty) -->
                           <div class="flex flex-col items-end gap-0.5 shrink-0">
                             <span class="text-[9px] font-semibold uppercase text-slate-400">Isi ulang</span>
-                            <div class="flex items-center gap-1 bg-slate-100 rounded-lg p-0.5" style="background:#f1f5f9; border-radius:8px; padding:2px;">
-                              <button
-                                type="button"
-                                class="btn-stepper-minus w-10 h-10 rounded-md bg-white text-slate-700 flex items-center justify-center font-bold text-base shadow-2xs hover:bg-slate-200 active:scale-95 disabled:opacity-30 cursor-pointer border-0"
-                                style="width:36px; height:36px; background:#fff; border-radius:6px; cursor:pointer;"
-                                data-sku="${prod.sku}"
-                                aria-label="Kurangi isi ulang ${window.ArbaUtils.escapeHtml(prod.name)}"
-                                ${qty === 0 ? 'disabled' : ''}
-                              >
-                                -
-                              </button>
-                              <input
-                                type="text"
-                                inputmode="numeric"
-                                pattern="[0-9]*"
-                                class="input-stepper-qty font-bold text-xs font-mono text-slate-900"
-                                style="width:44px; height:36px; text-align:center; background:${isExpiredBlocked || prod.stock === 0 ? '#f8fafc' : '#fff'}; border:1px solid #e2e8f0; border-radius:6px; padding:0 4px; outline:none;"
-                                data-sku="${prod.sku}"
-                                value="${qty}"
-                                aria-label="Kuantitas isi ulang ${window.ArbaUtils.escapeHtml(prod.name)}"
-                                ${isExpiredBlocked || prod.stock === 0 ? 'disabled' : ''}
-                              />
-                              <button
-                                type="button"
-                                class="btn-stepper-plus w-10 h-10 rounded-md bg-[#005c55] text-white flex items-center justify-center font-bold text-base shadow-2xs hover:bg-teal-800 active:scale-95 cursor-pointer border-0"
-                                style="width:36px; height:36px; background:#005c55; color:#fff; border-radius:6px; cursor:pointer;"
-                                data-sku="${prod.sku}"
-                                aria-label="Tambah isi ulang ${window.ArbaUtils.escapeHtml(prod.name)}"
-                                ${atMax ? 'disabled' : ''}
-                              >
-                                +
-                              </button>
-                            </div>
+                            <input
+                              type="text"
+                              inputmode="numeric"
+                              pattern="[0-9]*"
+                              enterkeyhint="done"
+                              class="input-stepper-qty font-bold text-sm font-mono text-slate-900"
+                              style="width:52px; height:38px; text-align:center; background:${isExpiredBlocked || prod.stock === 0 ? '#f8fafc' : (qty > 0 ? '#f0fdfa' : '#fff')}; border:1.5px solid ${qty > 0 ? '#0f766e' : '#cbd5e1'}; border-radius:8px; padding:0 4px; outline:none;"
+                              data-sku="${prod.sku}"
+                              value="${qty > 0 ? qty : ''}"
+                              placeholder="0"
+                              aria-label="Kuantitas isi ulang ${window.ArbaUtils.escapeHtml(prod.name)}"
+                              ${isExpiredBlocked || prod.stock === 0 ? 'disabled' : ''}
+                            />
                           </div>
                         </div>
 
@@ -980,12 +962,15 @@
 
                 <!-- Pad Tanda Tangan Digital Apoteker (HTML5 Canvas E-Signature) -->
                 <div class="pt-1 border-t border-slate-200">
-                  <div class="flex items-center justify-between mb-1">
-                    <span class="text-[11px] font-bold text-slate-700 flex items-center gap-1">
-                      <span class="material-symbols-outlined text-[14px] text-teal-700">draw</span>
-                      Tanda Tangan Apoteker (${currentOutlet.picName || 'PIC Outlet'})
+                  <div class="flex items-start justify-between gap-2 mb-1">
+                    <span class="text-[11px] font-bold text-slate-700 flex items-start gap-1 leading-tight">
+                      <span class="material-symbols-outlined text-[14px] text-teal-700 shrink-0 mt-0.5">draw</span>
+                      <span>
+                        Tanda Tangan Apoteker<br />
+                        <span class="font-normal text-slate-500">(${window.ArbaUtils.escapeHtml(currentOutlet.picName || 'PIC Outlet')})</span>
+                      </span>
                     </span>
-                    <div class="flex items-center gap-1">
+                    <div class="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
                         id="btn-pwa-clear-sign"
@@ -1691,22 +1676,7 @@
       });
     }
 
-    // Steppers Minus
-    var minusBtns = container.querySelectorAll('.btn-stepper-minus');
-    minusBtns.forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var sku = btn.getAttribute('data-sku');
-        var curr = state.cart[sku] || 0;
-        if (curr > 1) {
-          state.cart[sku] = curr - 1;
-        } else {
-          delete state.cart[sku];
-        }
-        renderFieldSalesPwa(container);
-      });
-    });
-
-    // Steppers Manual Qty Input
+    // Manual Qty Numpad Input
     var qtyInputs = container.querySelectorAll('.input-stepper-qty');
     qtyInputs.forEach(function (inp) {
       inp.addEventListener('focus', function () {
@@ -1734,22 +1704,6 @@
         } else {
           state.cart[sku] = val;
         }
-        renderFieldSalesPwa(container);
-      });
-    });
-
-    // Steppers Plus
-    var plusBtns = container.querySelectorAll('.btn-stepper-plus');
-    plusBtns.forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var sku = btn.getAttribute('data-sku');
-        var prodPlus = products.find(function (p) { return p.sku === sku; });
-        var next = (state.cart[sku] || 0) + 1;
-        if (prodPlus && next > prodPlus.stock) {
-          window.ArbaApp.showToast('Stok gudang ' + prodPlus.name + ' hanya tersisa ' + prodPlus.stock + ' unit', 'inventory_2');
-          return;
-        }
-        state.cart[sku] = next;
         renderFieldSalesPwa(container);
       });
     });
