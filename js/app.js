@@ -13,7 +13,7 @@
       if (typeof window !== 'undefined' && 'caches' in window) {
         window.caches.keys().then(function (keys) {
           keys.forEach(function (k) {
-            if (k.indexOf('arbaconnect-pwa-') === 0 && k !== 'arbaconnect-pwa-v47') {
+            if (k.indexOf('arbaconnect-pwa-') === 0 && k !== 'arbaconnect-pwa-v49') {
               window.caches.delete(k);
             }
           });
@@ -122,7 +122,9 @@
       }
 
       // Jika belum ada user yang login, tampilkan khusus halaman Login dan jangan render halaman internal
+      var wrapperEl = document.querySelector('.app-wrapper');
       if (!state.currentUser) {
+        if (wrapperEl) wrapperEl.classList.remove('pwa-mobile-only');
         container.innerHTML = '';
         if (window.ArbaAuth && typeof window.ArbaAuth.showLoginPortal === 'function') {
           window.ArbaAuth.showLoginPortal();
@@ -138,6 +140,26 @@
           ? state.currentUser.defaultPath
           : allowedPaths[0];
         state.currentPath = fallback || 'user-profile-settings';
+      }
+
+      var isRealFieldSalesUser = state.currentUser.role === 'field-sales';
+      if (isRealFieldSalesUser) {
+        if (wrapperEl) wrapperEl.classList.add('pwa-mobile-only');
+        if (state.currentPath === 'b2b-crm-directory') {
+          if (window.ArbaViews && window.ArbaViews.setFieldSalesTab) window.ArbaViews.setFieldSalesTab('mitra');
+          state.currentPath = 'field-sales-pwa-preview';
+          if (window.location && window.location.hash !== '#field-sales-pwa-preview') {
+            window.location.hash = 'field-sales-pwa-preview';
+          }
+        } else if (state.currentPath === 'user-profile-settings') {
+          if (window.ArbaViews && window.ArbaViews.setFieldSalesTab) window.ArbaViews.setFieldSalesTab('akun');
+          state.currentPath = 'field-sales-pwa-preview';
+          if (window.location && window.location.hash !== '#field-sales-pwa-preview') {
+            window.location.hash = 'field-sales-pwa-preview';
+          }
+        }
+      } else if (state.currentPath !== 'field-sales-pwa-preview') {
+        if (wrapperEl) wrapperEl.classList.remove('pwa-mobile-only');
       }
 
       var navButtons = document.querySelectorAll('.nav-button');
@@ -639,19 +661,19 @@
       if (notifContainer) {
         var itemsHtml = '';
         if (pendingCount > 0) {
-          itemsHtml += '<div data-notif-nav="order-approval" class="search-item flex items-center gap-2 cursor-pointer p-2 rounded-lg hover:bg-surface-container-low transition-colors">' +
+          itemsHtml += '<div data-notif-nav="order-approval-queue" class="search-item flex items-center gap-2 cursor-pointer p-2 rounded-lg hover:bg-surface-container-low transition-colors">' +
             '<span class="material-symbols-outlined text-primary text-[18px] shrink-0">shopping_bag</span>' +
             '<div class="flex flex-col"><span class="font-medium text-on-surface">' + pendingCount + ' Pesanan Menunggu</span>' +
             '<span class="text-[11px] text-on-surface-variant">Buka antrean verifikasi order</span></div></div>';
         }
         if (ropCount > 0) {
-          itemsHtml += '<div data-notif-nav="inventory-ledger" class="search-item flex items-center gap-2 cursor-pointer p-2 rounded-lg hover:bg-surface-container-low transition-colors">' +
+          itemsHtml += '<div data-notif-nav="inventory-stock-ledger" data-notif-filter="below-rop" class="search-item flex items-center gap-2 cursor-pointer p-2 rounded-lg hover:bg-surface-container-low transition-colors">' +
             '<span class="material-symbols-outlined text-amber-600 text-[18px] shrink-0">warning</span>' +
             '<div class="flex flex-col"><span class="font-medium text-on-surface">' + ropCount + ' SKU Di Bawah ROP</span>' +
             '<span class="text-[11px] text-on-surface-variant">Perlu restock gudang</span></div></div>';
         }
         if (expCount > 0) {
-          itemsHtml += '<div data-notif-nav="inventory-ledger" class="search-item flex items-center gap-2 cursor-pointer p-2 rounded-lg hover:bg-surface-container-low transition-colors">' +
+          itemsHtml += '<div data-notif-nav="inventory-stock-ledger" data-notif-filter="near-ed" class="search-item flex items-center gap-2 cursor-pointer p-2 rounded-lg hover:bg-surface-container-low transition-colors">' +
             '<span class="material-symbols-outlined text-rose-600 text-[18px] shrink-0">event_busy</span>' +
             '<div class="flex flex-col"><span class="font-medium text-on-surface">' + expCount + ' Batch Mendekati ED</span>' +
             '<span class="text-[11px] text-on-surface-variant">Prioritaskan mutasi FEFO</span></div></div>';
@@ -664,9 +686,17 @@
         notifContainer.querySelectorAll('[data-notif-nav]').forEach(function (el) {
           el.addEventListener('click', function () {
             var target = el.getAttribute('data-notif-nav');
+            var filter = el.getAttribute('data-notif-filter');
             var menu = document.getElementById('header-notif-menu');
             if (menu) menu.classList.add('hidden');
-            if (target) self.navigate(target);
+            if (target) {
+              self.navigate(target);
+              if (target === 'inventory-stock-ledger' && filter && window.ArbaViews && typeof window.ArbaViews.focusInventorySection === 'function') {
+                setTimeout(function () {
+                  window.ArbaViews.focusInventorySection('sec-inv-catalog', filter);
+                }, 60);
+              }
+            }
           });
         });
       }
@@ -824,8 +854,8 @@
 
     syncOfflineBannerFromState: function (state) {
       var b = document.getElementById('global-sync-status-banner');
-      // Di halaman Field Sales PWA sudah ada 1 banner khusus di bawah statistik kunjungan — hindari double alert
-      if (!state || !state.currentUser || state.currentPath === 'field-sales-pwa-preview') {
+      // Di halaman Field Sales PWA sudah ada 1 banner khusus — hindari double alert
+      if (!state || !state.currentUser || state.currentPath === 'field-sales-pwa-preview' || state.currentUser.role === 'field-sales') {
         if (b) b.classList.add('hidden');
         return;
       }
@@ -862,7 +892,7 @@
       if (!banner || !msgEl) return;
 
       var st = window.ArbaStore ? window.ArbaStore.getState() : null;
-      if (!st || !st.currentUser || st.currentPath === 'field-sales-pwa-preview') {
+      if (!st || !st.currentUser || st.currentPath === 'field-sales-pwa-preview' || st.currentUser.role === 'field-sales') {
         banner.classList.add('hidden');
         return;
       }

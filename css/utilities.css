@@ -794,3 +794,14 @@ html.dark .text-rose-700    { color: #f87171; }
 @media (min-width: 1280px) {
   .xl\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* Additional Progressive-Disclosure Utility Classes */
+.w-44             { width: 11rem; }
+.py-6             { padding-top: 1.5rem; padding-bottom: 1.5rem; }
+.text-\[17px\]    { font-size: 1.0625rem; }
+.min-w-\[170px\]  { min-width: 170px; }
+.min-w-\[200px\]  { min-width: 200px; }
+.max-w-\[240px\]  { max-width: 240px; }
+.max-w-\[300px\]  { max-width: 300px; }
+.max-h-\[360px\]  { max-height: 360px; }
+.hover\:bg-surface-container-low\/50:hover { background-color: color-mix(in srgb, var(--color-surface-container-low) 50%, transparent); }

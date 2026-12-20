@@ -1,13 +1,11 @@
 /**
  * ArbaConnect ERP - Executive Dashboard View
- * Features:
- * - 4 Executive KPI Cards with animated progress indicators
- * - Dual-Bar SVG Chart (Target vs Realisasi) with Month / Q1 toggle
- * - RFM Customer Loyalty Strategy with At-Risk visit dispatch modal
- * - Predictive repeat order projection table
- * - Real-time PWA Order Stream with search, status filtering, and inspection modal
- * - PDF Executive Report modal with print support
- * - CSV / Excel Export
+ * Summary-first progressive disclosure layout:
+ * - 4 Interactive Live KPI Cards
+ * - Collapsible Triage Panel (ROP, FEFO, Churn Radar, AR Aging & CDOB) with segmented tabs
+ * - Collapsible Operations Panel (PWA Order Stream with inline row details + Sales Performance)
+ * - Collapsible Planning Panel (Unified SKU Resilience & Production Forecast + Slow-Moving Consignment)
+ * - PDF Executive Report modal & CSV export
  */
 
 (function () {
@@ -15,29 +13,103 @@
 
   window.ArbaViews = window.ArbaViews || {};
 
+  var STORAGE_KEY = 'arba_exec_ui_v1';
+
+  function loadPersistedUi() {
+    try {
+      var raw = sessionStorage.getItem(STORAGE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) {}
+    return null;
+  }
+
+  function savePersistedUi(st) {
+    try {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
+        openSections: st.openSections,
+        activeAlertTab: st.activeAlertTab,
+        activeOpsTab: st.activeOpsTab,
+        activePlanTab: st.activePlanTab
+      }));
+    } catch (e) {}
+  }
+
+  var persisted = loadPersistedUi();
+
   // View-local UI state
   var state = {
-    periodFilter: 'month', // 'month' | 'q1'
+    periodFilter: 'month',
     streamFilter: 'ALL',   // 'ALL' | 'SYNCED' | 'PENDING'
     streamSearch: '',
     streamPage: 1,
     streamPageSize: 5,
-    selectedOrderForDetail: null
+    openSections: (persisted && persisted.openSections) ? persisted.openSections : {
+      alerts: null,        // null = auto-open if urgent alerts exist
+      operations: false,
+      planning: false
+    },
+    activeAlertTab: (persisted && persisted.activeAlertTab) || 'rop',       // 'rop' | 'fefo' | 'churn' | 'ar'
+    activeOpsTab: (persisted && persisted.activeOpsTab) || 'stream',        // 'stream' | 'sales'
+    activePlanTab: (persisted && persisted.activePlanTab) || 'forecast',    // 'forecast' | 'slow'
+    expandedOrderIds: {}
   };
 
+  var lastContainer = null;
+
   function renderExecutiveDashboard(container) {
+    lastContainer = container;
     var appState = window.ArbaStore.getState();
-    var orders = appState.orders;
-    var products = appState.products;
-    var outlets = appState.outlets;
+    var orders = appState.orders || [];
+    var products = appState.products || [];
     var analytics = window.ArbaStore.getAnalytics();
+    var esc = window.ArbaUtils.escapeHtml;
+
+    var ropAlarms = analytics.orangeStockAlarms || [];
+    var fefoAlarms = analytics.pinkExpiryAlarms || [];
+    var dormantOutlets = analytics.dormantOutlets || [];
+    var slowMoving = analytics.outletSlowMoving || [];
+    var arAging = analytics.arAging || { totalReceivables: 0, d0_30: 0, d31_60: 0, d60_plus: 0 };
+
+    var totalUrgentAlerts = ropAlarms.length + fefoAlarms.length + dormantOutlets.length;
+    if (state.openSections.alerts === null) {
+      state.openSections.alerts = totalUrgentAlerts > 0;
+    }
+
+    // Merge stockTurnover + productForecasting into one unified SKU resilience & forecast dataset
+    var turnoverMap = {};
+    (analytics.stockTurnover || []).forEach(function (st) {
+      turnoverMap[st.sku] = st;
+    });
+    var mergedSkuPlanning = (analytics.productForecasting || []).map(function (pf) {
+      var st = turnoverMap[pf.sku] || {};
+      return {
+        sku: pf.sku,
+        name: pf.name,
+        division: pf.division,
+        stock: pf.stock,
+        rop: pf.rop,
+        belowRop: Boolean(st.belowRop || pf.stock <= pf.rop),
+        daysOfCover: st.daysOfCover || 0,
+        dailyDemand: st.dailyDemand || 0,
+        turnoverRatio: st.turnoverRatio || 0,
+        soldMonth: pf.soldMonth,
+        forecastUnits: pf.forecastUnits,
+        productionNeeded: pf.productionNeeded
+      };
+    });
+    var totalProdNeeded = mergedSkuPlanning.reduce(function (acc, item) {
+      return acc + (item.productionNeeded || 0);
+    }, 0);
 
     // Filter orders in stream
+    var pendingStreamCount = orders.filter(function (o) { return o.syncStatus === 'PENDING_WAREHOUSE'; }).length;
     var filteredOrders = orders.filter(function (order) {
-      var matchesSearch =
-        order.outletName.toLowerCase().indexOf(state.streamSearch.toLowerCase()) !== -1 ||
-        order.clientUuid.toLowerCase().indexOf(state.streamSearch.toLowerCase()) !== -1 ||
-        order.city.toLowerCase().indexOf(state.streamSearch.toLowerCase()) !== -1;
+      var q = state.streamSearch.toLowerCase();
+      var matchesSearch = !q ||
+        order.outletName.toLowerCase().indexOf(q) !== -1 ||
+        order.clientUuid.toLowerCase().indexOf(q) !== -1 ||
+        order.city.toLowerCase().indexOf(q) !== -1 ||
+        order.salesRep.toLowerCase().indexOf(q) !== -1;
 
       var matchesStatus =
         state.streamFilter === 'ALL' ||
@@ -55,53 +127,54 @@
     );
 
     var isMonth = state.periodFilter === 'month';
+    var allExpanded = Boolean(state.openSections.alerts && state.openSections.operations && state.openSections.planning);
+    var cdobAttentionCount = (analytics.pendingReturnsCount || 0) + (analytics.quarantinedReturnsCount || 0) + (analytics.geofenceAlertsCount || 0);
 
     var html = `
-      <div class="flex flex-col w-full gap-space-lg pb-space-xl">
+      <div class="flex flex-col w-full gap-space-md pb-space-xl">
         <!-- Top Command & Filter Bar -->
-        <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4 bg-surface-container-lowest p-6 rounded-xl border border-border-subtle/60">
-          <div class="flex flex-col gap-1">
-            <h1 class="text-2xl text-on-surface tracking-tight font-bold">
+        <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3 bg-surface-container-lowest p-5 rounded-xl border border-border-subtle/60">
+          <div class="flex items-center gap-3 flex-wrap">
+            <h1 class="text-xl text-on-surface tracking-tight font-bold">
               Dasbor Eksekutif
             </h1>
+            <div class="flex items-center bg-surface-container-low px-2.5 py-1 rounded-lg border border-border-subtle/40 text-xs">
+              <span class="material-symbols-outlined text-primary text-[16px] mr-1.5">calendar_today</span>
+              <span class="text-on-surface font-semibold">
+                ${isMonth ? 'Maret 2026' : 'Kuartal I 2026'}
+              </span>
+            </div>
           </div>
 
-          <!-- Actions & Timeline Filter -->
-          <div class="flex flex-wrap items-center gap-2.5">
-            <div class="flex items-center bg-surface-container-low px-3 py-1.5 rounded-lg border border-border-subtle/40">
-              <span class="material-symbols-outlined text-primary text-[18px] mr-2">calendar_today</span>
-              <div class="flex flex-col text-left">
-                <span class="text-[10px] text-on-surface-variant uppercase tracking-wider font-semibold">
-                  Periode
-                </span>
-                <span class="text-xs text-on-surface font-semibold">
-                  ${isMonth ? 'Bulan Ini: Maret 2026' : 'Kuartal I: Jan - Mar 2026'}
-                </span>
-              </div>
-            </div>
-
-            <div class="flex items-center gap-2">
-              <button
-                id="btn-export-excel"
-                class="flex items-center gap-1.5 bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-semibold px-3.5 py-2 rounded-lg border border-border-subtle/50 transition-colors cursor-pointer"
-                type="button"
-              >
-                <span class="material-symbols-outlined text-[16px]">table_chart</span>
-                <span>Ekspor CSV</span>
-              </button>
-              <button
-                id="btn-download-pdf"
-                class="flex items-center gap-1.5 bg-primary hover:bg-primary-container text-white text-xs font-semibold px-4 py-2 rounded-lg transition-colors cursor-pointer shadow-xs"
-                type="button"
-              >
-                <span class="material-symbols-outlined text-[16px]">picture_as_pdf</span>
-                <span>Cetak Laporan</span>
-              </button>
-            </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              id="btn-exec-toggle-all"
+              class="flex items-center gap-1.5 bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-semibold px-3 py-1.5 rounded-lg border border-border-subtle/50 transition-colors cursor-pointer"
+              type="button"
+            >
+              <span class="material-symbols-outlined text-[16px]">${allExpanded ? 'unfold_less' : 'unfold_more'}</span>
+              <span>${allExpanded ? 'Lipat Semua' : 'Buka Semua'}</span>
+            </button>
+            <button
+              id="btn-export-excel"
+              class="flex items-center gap-1.5 bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-semibold px-3 py-1.5 rounded-lg border border-border-subtle/50 transition-colors cursor-pointer"
+              type="button"
+            >
+              <span class="material-symbols-outlined text-[16px]">table_chart</span>
+              <span>Ekspor CSV</span>
+            </button>
+            <button
+              id="btn-download-pdf"
+              class="flex items-center gap-1.5 bg-primary hover:bg-primary-container text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg transition-colors cursor-pointer shadow-xs border-0"
+              type="button"
+            >
+              <span class="material-symbols-outlined text-[16px]">picture_as_pdf</span>
+              <span>Cetak Laporan</span>
+            </button>
           </div>
         </div>
 
-        <!-- Section 1: KPI Stat Grid (100% Live Reactive) -->
+        <!-- Section 1: KPI Stat Grid (Always Visible · Interactive Triggers) -->
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           <!-- Card 1: Omset Bulanan -->
           <div class="bg-surface-container-lowest p-5 rounded-xl border border-border-subtle/60 flex flex-col justify-between">
@@ -123,14 +196,13 @@
                 <span class="font-semibold text-primary">${analytics.revenuePct}%</span>
               </div>
             </div>
-            <!-- Progress Bar -->
             <div class="w-full bg-surface-container-high rounded-full h-1.5 overflow-hidden mt-1">
               <div class="bg-primary h-full rounded-full transition-all duration-700" style="width: ${Math.min(100, analytics.revenuePct)}%;"></div>
             </div>
           </div>
 
           <!-- Card 2: Outlet B2B Aktif -->
-          <div class="bg-surface-container-lowest p-5 rounded-xl border border-border-subtle/60 flex flex-col justify-between">
+          <div id="kpi-exec-outlets" role="button" tabindex="0" class="kpi-interactive bg-surface-container-lowest p-5 rounded-xl border border-border-subtle/60 flex flex-col justify-between">
             <div>
               <div class="flex items-center justify-between mb-2">
                 <span class="text-xs text-on-surface-variant uppercase tracking-wider font-semibold">
@@ -155,13 +227,13 @@
               </div>
             </div>
             <div class="w-full flex rounded-full h-1.5 overflow-hidden bg-surface-container-high">
-              <div class="bg-primary h-full" style="width: ${analytics.apotekPct}%;" title="Apotek: ${analytics.apotekPct}%"></div>
-              <div class="bg-secondary h-full" style="width: ${100 - analytics.apotekPct}%;" title="Minimarket: ${100 - analytics.apotekPct}%"></div>
+              <div class="bg-primary h-full" style="width: ${analytics.apotekPct}%;"></div>
+              <div class="bg-secondary h-full" style="width: ${100 - analytics.apotekPct}%;"></div>
             </div>
           </div>
 
           <!-- Card 3: Kunjungan Sales Hari Ini -->
-          <div class="bg-surface-container-lowest p-5 rounded-xl border border-border-subtle/60 flex flex-col justify-between">
+          <div id="kpi-exec-sales" role="button" tabindex="0" class="kpi-interactive bg-surface-container-lowest p-5 rounded-xl border border-border-subtle/60 flex flex-col justify-between">
             <div>
               <div class="flex items-center justify-between mb-2">
                 <span class="text-xs text-on-surface-variant uppercase tracking-wider font-semibold">
@@ -194,14 +266,14 @@
           </div>
 
           <!-- Card 4: Integritas Stok & ROP -->
-          <div class="bg-surface-container-lowest p-5 rounded-xl border border-border-subtle/60 flex flex-col justify-between">
+          <div id="kpi-exec-stock" role="button" tabindex="0" class="kpi-interactive bg-surface-container-lowest p-5 rounded-xl border border-border-subtle/60 flex flex-col justify-between">
             <div>
               <div class="flex items-center justify-between mb-2">
                 <span class="text-xs text-on-surface-variant uppercase tracking-wider font-semibold">
                   Integritas Stok &amp; ROP
                 </span>
-                <span class="flex items-center gap-1 text-xs font-semibold text-amber-700">
-                  <span class="material-symbols-outlined text-[14px]">warning</span>
+                <span class="flex items-center gap-1 text-xs font-semibold ${analytics.criticalSkuCount > 0 ? 'text-amber-700' : 'text-emerald-700'}">
+                  <span class="material-symbols-outlined text-[14px]">${analytics.criticalSkuCount > 0 ? 'warning' : 'verified'}</span>
                   ${analytics.criticalSkuCount > 0 ? 'Perlu Tindakan' : 'Stok Aman'}
                 </span>
               </div>
@@ -210,12 +282,12 @@
                   ${analytics.criticalSkuCount}
                 </span>
                 <span class="text-xs text-on-surface-variant font-medium">
-                  SKU Kritis Terdeteksi
+                  SKU Kritis
                 </span>
               </div>
               <p class="text-xs text-on-surface-variant leading-tight mt-1 mb-2">
-                <span class="font-semibold text-rose-600">${analytics.belowRop.length} di bawah ROP</span> · 
-                <span class="font-semibold text-amber-700">${analytics.nearExpiry.length} batch near-expiry</span>
+                <span class="font-semibold text-rose-600">${analytics.belowRop.length} di bawah ROP</span> ·
+                <span class="font-semibold text-amber-700">${analytics.nearExpiry.length} batch near-ED</span>
               </p>
             </div>
             <button
@@ -224,634 +296,182 @@
               type="button"
             >
               <span class="text-xs text-on-surface font-medium truncate">
-                ${analytics.belowRop[0] ? 'Prioritas ROP: ' + analytics.belowRop[0].name : 'Lihat Buku Besar Stok'}
+                ${analytics.belowRop[0] ? 'Prioritas ROP: ' + esc(analytics.belowRop[0].name) : 'Lihat Buku Besar Stok'}
               </span>
               <span class="material-symbols-outlined text-primary text-[16px]">chevron_right</span>
             </button>
           </div>
         </div>
 
-        <!-- Section 2A: Peringatan Stok & Kedaluwarsa -->
-        <div id="sec-exec-rop-fefo" class="bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col gap-4">
-          <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-2 border-b border-border-subtle/50">
-            <h2 class="font-title-sm text-title-sm text-on-surface font-bold">
-              Peringatan Stok &amp; Kedaluwarsa
-            </h2>
-            <div class="flex items-center gap-2 flex-wrap text-[11px] font-semibold">
-              <span class="badge badge-warning">
-                Stok di Bawah ROP (${analytics.orangeStockAlarms.length} SKU)
-              </span>
-              <span class="badge badge-danger">
-                Mendekati Kedaluwarsa (${analytics.pinkExpiryAlarms.length} Lokasi)
-              </span>
+        <!-- PANEL 1: Peringatan & Tindak Lanjut Mendesak (Collapsible Triage with 4 Segmented Tabs) -->
+        <section id="sec-exec-rop-fefo" class="fold-section ${state.openSections.alerts ? 'is-open' : ''}">
+          <button
+            type="button"
+            class="fold-header btn-exec-fold"
+            data-section="alerts"
+            aria-expanded="${state.openSections.alerts ? 'true' : 'false'}"
+          >
+            <div class="fold-header-left">
+              <span class="material-symbols-outlined text-[20px] ${totalUrgentAlerts > 0 ? 'text-amber-600' : 'text-emerald-600'}">notifications_active</span>
+              <h2 class="fold-title">Peringatan &amp; Tindak Lanjut</h2>
             </div>
-          </div>
-
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <!-- Kolom Kiri: Peringatan Stok Minimum (ROP) -->
-            <div class="rounded-xl p-4 flex flex-col gap-2.5 bg-surface-container-low border border-border-subtle">
-              <div class="flex items-start justify-between">
-                <div class="flex items-start gap-2">
-                  <span class="material-symbols-outlined text-[20px] text-amber-600 shrink-0 mt-0.5">notification_important</span>
-                  <div class="flex items-start gap-1">
-                    <div class="font-bold text-xs text-on-surface">Peringatan Stok Minimum (ROP)</div>
-                    ${window.ArbaApp.infoBtn('Ambang titik pesan ulang (Reorder Point) dihitung secara proporsional berdasarkan volume distribusi bulanan setiap SKU.', 'Informasi ROP')}
-                  </div>
-                </div>
+            <div class="fold-header-right">
+              <div class="fold-summary-pills">
+                <span class="badge ${ropAlarms.length > 0 ? 'badge-warning' : 'badge-neutral'}">${ropAlarms.length} ROP</span>
+                <span class="badge ${fefoAlarms.length > 0 ? 'badge-danger' : 'badge-neutral'}">${fefoAlarms.length} Near-ED</span>
+                <span class="badge ${dormantOutlets.length > 0 ? 'badge-danger' : 'badge-neutral'}">${dormantOutlets.length} Apotek Dingin</span>
+                <span class="badge badge-neutral">Piutang ${window.ArbaUtils.formatRupiah(arAging.totalReceivables || 0)}</span>
               </div>
-              <div class="space-y-2">
-                ${analytics.orangeStockAlarms.map(function (al) {
-                  return `
-                    <div class="p-2.5 rounded-lg bg-surface-container-lowest border border-border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                      <div class="min-w-0 flex-1">
-                        <div class="font-bold text-xs text-on-surface">${al.name}</div>
-                        <div class="text-[11px] text-on-surface-variant">Distribusi: <b>${al.consumptionNote}</b> · Ambang ROP: <b>${al.rop} unit</b></div>
-                      </div>
-                      <div class="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-border-subtle/50 shrink-0">
-                        <div class="text-left sm:text-right">
-                          <div class="font-mono font-bold text-xs text-amber-600 whitespace-nowrap">Saldo: ${al.stock} unit</div>
-                          <div class="text-[10px] font-semibold text-on-surface-variant whitespace-nowrap">Defisit ${al.shortage} unit dari ROP</div>
-                        </div>
-                        <button
-                          type="button"
-                          class="btn-orange-alarm-restock px-2.5 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white text-[11px] font-semibold cursor-pointer border-0 shrink-0 whitespace-nowrap"
-                          data-sku="${window.ArbaUtils.escapeHtml(al.sku)}"
-                          data-name="${window.ArbaUtils.escapeHtml(al.name)}"
-                        >
-                          Pengadaan PO
-                        </button>
-                      </div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            </div>
-
-            <!-- Kolom Kanan: Peringatan Masa Kedaluwarsa (FEFO) -->
-            <div class="rounded-xl p-4 flex flex-col gap-2.5 bg-surface-container-low border border-border-subtle">
-              <div class="flex items-start justify-between">
-                <div class="flex items-start gap-2">
-                  <span class="material-symbols-outlined text-[20px] text-rose-600 shrink-0 mt-0.5">event_busy</span>
-                  <div class="flex items-start gap-1">
-                    <div class="font-bold text-xs text-on-surface">Peringatan Masa Kedaluwarsa (FEFO)</div>
-                    ${window.ArbaApp.infoBtn('Memantau posisi batch dengan sisa masa simpan pendek di gudang maupun mitra apotek untuk prioritas distribusi lebih awal.', 'Informasi FEFO')}
-                  </div>
-                </div>
-              </div>
-              <div class="space-y-2 max-h-[320px] overflow-y-auto pr-1 pb-1">
-                ${analytics.pinkExpiryAlarms.slice(0, 6).map(function (pk) {
-                  var isApotek = pk.locationType === 'APOTEK_MITRA';
-                  return `
-                    <div class="p-2.5 rounded-lg bg-surface-container-lowest border border-border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                      <div class="min-w-0 flex-1">
-                        <div class="flex items-center gap-1.5 flex-wrap">
-                          <span class="badge ${isApotek ? 'badge-warning' : 'badge-danger'} whitespace-nowrap">
-                            ${isApotek ? 'MITRA APOTEK' : 'GUDANG UTAMA'}
-                          </span>
-                          <span class="font-bold text-xs text-on-surface">${pk.locationName}</span>
-                        </div>
-                        <div class="text-[11px] text-on-surface-variant mt-1">
-                          <b class="text-on-surface">${pk.productName}</b> (${pk.batch}) · ED: <b class="text-rose-600">${pk.expiry}</b> · Saldo: <b class="text-on-surface">${pk.qty} unit</b>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        class="btn-pink-alarm-notify px-2.5 py-1.5 rounded-lg bg-surface-container-low hover:bg-primary hover:text-white text-on-surface text-[11px] font-semibold cursor-pointer border border-border-subtle shrink-0 whitespace-nowrap self-start sm:self-center transition-colors"
-                        data-location-type="${window.ArbaUtils.escapeHtml(pk.locationType || '')}"
-                        data-outlet-id="${window.ArbaUtils.escapeHtml(pk.outletId || '')}"
-                        data-sku="${window.ArbaUtils.escapeHtml(pk.sku || '')}"
-                        data-location="${window.ArbaUtils.escapeHtml(pk.locationName)}"
-                        data-product="${window.ArbaUtils.escapeHtml(pk.productName)}"
-                        data-batch="${window.ArbaUtils.escapeHtml(pk.batch)}"
-                        data-sales="${window.ArbaUtils.escapeHtml(pk.salesRep)}"
-                      >
-                        Tindak Lanjut FEFO
-                      </button>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Section 2B: Produktivitas Tim Sales Lapangan & Perputaran Stok Produk (Sesuai Kebutuhan Tantangan ARB-02) -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
-          <!-- Panel Kiri (7 Kolom): Leaderboard Produktivitas & Target Tim Sales -->
-          <div class="lg:col-span-7 bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col gap-3">
-            <div class="flex items-center justify-between">
-              <div>
-                <span class="font-label-sm text-label-sm uppercase tracking-wider text-primary font-bold">
-                  Monitoring Kinerja Lapangan Real-Time
-                </span>
-                <h2 class="font-title-sm text-title-sm text-on-surface font-bold">
-                  Rekap Produktivitas &amp; Target Capaian Tim Sales
-                </h2>
-              </div>
-              <span class="px-2.5 py-1 rounded-full bg-surface-container-low text-xs font-semibold text-primary border border-border-subtle/40">
-                Effective Call: ${analytics.effectiveCallRate}%
+              <span class="fold-chevron">
+                <span class="material-symbols-outlined text-[18px]">expand_more</span>
               </span>
             </div>
+          </button>
 
-            <div class="overflow-x-auto rounded-lg border border-border-subtle/40">
-              <table class="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr class="bg-surface-container-low text-on-surface-variant uppercase tracking-wider text-[11px]">
-                    <th class="px-3 py-2 font-bold">Sales Rep &amp; Rayon</th>
-                    <th class="px-3 py-2 font-bold text-center">Kunjungan Hari Ini</th>
-                    <th class="px-3 py-2 font-bold text-center">Effective Call</th>
-                    <th class="px-3 py-2 font-bold text-right">Realisasi vs Target Bulan</th>
-                    <th class="px-3 py-2 font-bold text-right">Capaian</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-border-subtle text-on-surface">
-                  ${analytics.salesPerformance.map(function (rep) {
-                    var badgeColor = rep.revenuePct >= 85
-                      ? 'bg-status-success-bg text-status-success-text'
-                      : (rep.revenuePct >= 70 ? 'bg-status-warning-bg text-status-warning-text' : 'bg-rose-100 text-rose-700');
-                    return `
-                      <tr class="hover:bg-surface-container-low/50 transition-colors">
-                        <td class="px-3 py-2.5">
-                          <div class="font-semibold text-on-surface">${rep.name}</div>
-                          <div class="text-[11px] text-on-surface-variant">${rep.area} · <span class="whitespace-nowrap">${rep.id}</span></div>
-                        </td>
-                        <td class="px-3 py-2.5 text-center font-mono font-semibold">
-                          ${rep.visitsToday} / ${rep.dailyVisitTarget}
-                        </td>
-                        <td class="px-3 py-2.5 text-center">
-                          <span class="font-semibold text-primary">${rep.ordersToday} order</span>
-                          <span class="text-[11px] text-on-surface-variant">(${rep.effectiveCallRate}%)</span>
-                        </td>
-                        <td class="px-3 py-2.5 text-right font-mono">
-                          <div class="font-semibold text-on-surface">${window.ArbaUtils.formatRupiah(rep.revenueMonth)}</div>
-                          <div class="text-[10px] text-on-surface-variant">Target: ${window.ArbaUtils.formatRupiah(rep.monthlyRevenueTarget)}</div>
-                        </td>
-                        <td class="px-3 py-2.5 text-right">
-                          <span class="px-2 py-0.5 rounded-full font-bold text-[11px] ${badgeColor}">
-                            ${rep.revenuePct}%
-                          </span>
-                        </td>
-                      </tr>
-                    `;
-                  }).join('')}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- Panel Kanan (5 Kolom): Analitik Perputaran Stok Produk (Inventory Turnover & Days of Cover) -->
-          <div class="lg:col-span-5 bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col justify-between gap-3">
-            <div>
-              <div class="flex items-center justify-between mb-3">
-                <div>
-                  <span class="font-label-sm text-label-sm uppercase tracking-wider text-secondary font-bold">
-                    Analitik Inventaris &amp; ROP
-                  </span>
-                  <h2 class="font-title-sm text-title-sm text-on-surface font-bold">
-                    Perputaran Stok &amp; Ketahanan Hari (Days of Cover)
-                  </h2>
-                </div>
-              </div>
-
-              <div class="space-y-2.5">
-                ${analytics.stockTurnover.map(function (st) {
-                  var isCritical = st.belowRop;
-                  var barWidth = Math.min(100, Math.round((st.daysOfCover / 60) * 100));
-                  return `
-                    <div class="p-2.5 rounded-lg bg-surface-container-low/60 border border-border-subtle/40">
-                      <div class="flex items-center justify-between gap-2 text-xs mb-1">
-                        <span class="font-semibold text-on-surface truncate min-w-0 flex-1">${st.name}</span>
-                        <span class="font-mono font-bold shrink-0 whitespace-nowrap ${isCritical ? 'text-rose-600' : 'text-primary'}">
-                          ${st.stock} unit · ~${st.daysOfCover} hari
-                        </span>
-                      </div>
-                      <div class="w-full bg-surface-container-high rounded-full h-1.5 overflow-hidden mb-1">
-                        <div class="${isCritical ? 'bg-rose-600' : 'bg-primary'} h-full rounded-full" style="width:${barWidth}%;"></div>
-                      </div>
-                      <div class="flex items-center justify-between text-[11px] text-on-surface-variant">
-                        <span>Demand: ${st.dailyDemand} unit/hari (ROP: ${st.rop})</span>
-                        <span>ITR: <b>${st.turnoverRatio}x/bln</b></span>
-                      </div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Section 2C: Proyeksi Kebutuhan Produksi & Evaluasi Perputaran Stok Konsinyasi -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
-          <!-- Kiri (7 Kolom): Analisis Permintaan Pasar & Proyeksi Produksi -->
-          <div class="lg:col-span-7 bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col gap-3">
-            <div class="flex items-center justify-between">
-              <div>
-                <span class="font-label-sm text-label-sm uppercase tracking-wider text-primary font-bold">
-                  Analisis Permintaan Pasar &amp; Perencanaan Produksi
-                </span>
-                <h2 class="font-title-sm text-title-sm text-on-surface font-bold">
-                  Peringkat Volume Distribusi Produk &amp; Proyeksi Produksi Periode Berikutnya
-                </h2>
-              </div>
-              <span class="text-xs font-semibold text-on-surface-variant">Madu Herbal &amp; Kosmetik</span>
-            </div>
-
-            <div class="overflow-x-auto rounded-lg border border-border-subtle/40">
-              <table class="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr class="bg-surface-container-low text-on-surface-variant uppercase tracking-wider text-[11px]">
-                    <th class="px-3 py-2 font-bold">Peringkat &amp; Nama Produk</th>
-                    <th class="px-3 py-2 font-bold">Divisi</th>
-                    <th class="px-3 py-2 font-bold text-right">Realisasi Bulan Ini</th>
-                    <th class="px-3 py-2 font-bold text-right">Proyeksi Bulan Depan</th>
-                    <th class="px-3 py-2 font-bold text-right">Rekomendasi Kuota Produksi</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-border-subtle text-on-surface">
-                  ${analytics.productForecasting.map(function (pf, idx) {
-                    return `
-                      <tr class="hover:bg-surface-container-low/50">
-                        <td class="px-3 py-2.5">
-                          <div class="font-bold text-on-surface">#${idx + 1} · ${pf.name}</div>
-                          <div class="text-[11px] text-on-surface-variant">${pf.sku} · Volume: ${pf.consumptionNote}</div>
-                        </td>
-                        <td class="px-3 py-2.5">
-                          <span class="inline-block whitespace-nowrap px-2 py-0.5 rounded bg-surface-container text-[11px] font-semibold text-on-surface">${pf.division}</span>
-                        </td>
-                        <td class="px-3 py-2.5 text-right font-mono font-bold text-primary">${window.ArbaUtils.formatNumber(pf.soldMonth)} unit</td>
-                        <td class="px-3 py-2.5 text-right font-mono font-semibold">${window.ArbaUtils.formatNumber(pf.forecastUnits)} unit</td>
-                        <td class="px-3 py-2.5 text-right font-mono font-bold ${pf.productionNeeded > 1000 ? 'text-rose-600' : 'text-emerald-700'}">
-                          +${window.ArbaUtils.formatNumber(pf.productionNeeded)} unit
-                        </td>
-                      </tr>
-                    `;
-                  }).join('')}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- Kanan (5 Kolom): Evaluasi Perputaran Stok Konsinyasi Mitra (Slow-Moving Inventory) -->
-          <div class="lg:col-span-5 bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col justify-between gap-3">
-            <div>
-              <span class="font-label-sm text-label-sm uppercase tracking-wider text-amber-700 font-bold">
-                Evaluasi Perputaran Inventaris Konsinyasi Mitra
-              </span>
-              <h2 class="font-title-sm text-title-sm text-on-surface font-bold mb-2">
-                Daftar Inventaris Konsinyasi Berperputaran Lambat (Slow-Moving Inventory)
-              </h2>
-              <div class="space-y-2 max-h-[420px] overflow-y-auto pr-1 pb-1">
-                ${analytics.outletSlowMoving.slice(0, 6).map(function (sm) {
-                  return `
-                    <div class="p-2.5 rounded-lg bg-surface-container-low/70 border border-border-subtle/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-                      <div class="min-w-0 flex-1">
-                        <div class="font-bold text-on-surface">${sm.outletName} (${sm.city})</div>
-                        <div class="text-[11px] text-on-surface-variant">${sm.productName} · Kuota: ${sm.consignedQty}, Terjual: <b>${sm.soldQty}</b>, Saldo: <b>${sm.remainingQty} unit</b></div>
-                        <div class="text-[10px] text-rose-600 font-semibold">Durasi Penyimpanan: ${sm.daysInOutlet} hari · PIC Sales: ${sm.salesRep}</div>
-                      </div>
-                      <button
-                        type="button"
-                        class="btn-slow-moving-rotate px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-surface-container-lowest hover:bg-primary hover:text-white text-on-surface shrink-0 whitespace-nowrap self-start sm:self-center cursor-pointer border border-border-subtle transition-colors"
-                        data-outlet="${window.ArbaUtils.escapeHtml(sm.outletName)}"
-                        data-product="${window.ArbaUtils.escapeHtml(sm.productName)}"
-                        data-sales="${window.ArbaUtils.escapeHtml(sm.salesRep)}"
-                        data-qty="${sm.remainingQty}"
-                      >
-                        Realokasi Stok
-                      </button>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Section 2D: Radar Apotek Dingin (Churn Alert) & Umur Piutang (AR Aging) + Kontrol CDOB -->
-        <div id="sec-exec-churn-aging" class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
-          <!-- Kiri (7 Kolom): Radar Apotek Dingin (Churn Alert - Ide 3) -->
-          <div class="lg:col-span-7 bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col gap-3">
+          <div id="sec-exec-churn-aging" class="fold-body">
+            <!-- Segmented Tabs -->
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <span class="font-label-sm text-label-sm uppercase tracking-wider text-rose-600 font-bold">
-                  Deteksi Dini Retensi Mitra (Churn Radar)
+              <div class="seg-tabs" role="tablist">
+                <button type="button" role="tab" class="seg-tab btn-exec-alert-tab ${state.activeAlertTab === 'rop' ? 'is-active' : ''}" data-tab="rop">
+                  <span>Stok &amp; ROP</span>
+                  <span class="seg-tab-count ${ropAlarms.length > 0 ? 'count-warning' : ''}">${ropAlarms.length}</span>
+                </button>
+                <button type="button" role="tab" class="seg-tab btn-exec-alert-tab ${state.activeAlertTab === 'fefo' ? 'is-active' : ''}" data-tab="fefo">
+                  <span>Kedaluwarsa FEFO</span>
+                  <span class="seg-tab-count ${fefoAlarms.length > 0 ? 'count-danger' : ''}">${fefoAlarms.length}</span>
+                </button>
+                <button type="button" role="tab" class="seg-tab btn-exec-alert-tab ${state.activeAlertTab === 'churn' ? 'is-active' : ''}" data-tab="churn">
+                  <span>Apotek Dingin</span>
+                  <span class="seg-tab-count ${dormantOutlets.length > 0 ? 'count-danger' : ''}">${dormantOutlets.length}</span>
+                </button>
+                <button type="button" role="tab" class="seg-tab btn-exec-alert-tab ${state.activeAlertTab === 'ar' ? 'is-active' : ''}" data-tab="ar">
+                  <span>Piutang &amp; CDOB</span>
+                  ${cdobAttentionCount > 0 ? `<span class="seg-tab-count count-warning">${cdobAttentionCount}</span>` : ''}
+                </button>
+              </div>
+              ${state.activeAlertTab === 'rop' ? window.ArbaApp.infoBtn('Ambang titik pesan ulang (Reorder Point) dihitung proporsional berdasarkan volume distribusi bulanan tiap SKU.', 'Informasi ROP') : ''}
+              ${state.activeAlertTab === 'fefo' ? window.ArbaApp.infoBtn('Memantau posisi batch dengan sisa masa simpan pendek di gudang maupun mitra apotek untuk prioritas distribusi lebih awal.', 'Informasi FEFO') : ''}
+            </div>
+
+            <!-- Tab Content -->
+            ${renderAlertTabContent(state.activeAlertTab, {
+              ropAlarms: ropAlarms,
+              fefoAlarms: fefoAlarms,
+              dormantOutlets: dormantOutlets,
+              arAging: arAging,
+              analytics: analytics
+            })}
+          </div>
+        </section>
+
+        <!-- PANEL 2: Aktivitas Lapangan & Pesanan Masuk (Folded by Default) -->
+        <section id="sec-exec-stream" class="fold-section ${state.openSections.operations ? 'is-open' : ''}">
+          <button
+            type="button"
+            class="fold-header btn-exec-fold"
+            data-section="operations"
+            aria-expanded="${state.openSections.operations ? 'true' : 'false'}"
+          >
+            <div class="fold-header-left">
+              <span class="material-symbols-outlined text-[20px] text-primary">phonelink_ring</span>
+              <h2 class="fold-title">Aktivitas Lapangan &amp; Pesanan Masuk</h2>
+            </div>
+            <div class="fold-header-right">
+              <div class="fold-summary-pills">
+                <span class="badge badge-primary">EC ${analytics.effectiveCallRate}%</span>
+                <span class="badge ${pendingStreamCount > 0 ? 'badge-warning' : 'badge-success'}">
+                  ${pendingStreamCount > 0 ? pendingStreamCount + ' Menunggu Gudang' : 'Semua Tersinkron'}
                 </span>
-                <h2 class="font-title-sm text-title-sm text-on-surface font-bold">
-                  Radar Apotek Dingin (Melewati Siklus Repeat Order)
-                </h2>
+                <span class="badge badge-neutral">${orders.length} Order</span>
               </div>
-              <span class="badge ${analytics.dormantOutlets && analytics.dormantOutlets.length > 0 ? 'badge-danger' : 'badge-success'}">
-                ${(analytics.dormantOutlets || []).length} Outlet Perlu Follow-up
+              <span class="fold-chevron">
+                <span class="material-symbols-outlined text-[18px]">expand_more</span>
               </span>
             </div>
+          </button>
 
-            <div class="space-y-2 max-h-64 overflow-y-auto pr-1">
-              ${(analytics.dormantOutlets || []).length === 0 ? `
-                <div class="p-6 text-center text-xs text-on-surface-variant bg-surface-container-low rounded-lg">
-                  Seluruh mitra aktif memesan sesuai siklus rutinnya.
-                </div>
-              ` : (analytics.dormantOutlets || []).slice(0, 6).map(function (dm) {
-                var isCrit = dm.churnRisk === 'KRITIS';
-                var cleanWa = String(dm.picPhone || '').replace(/\D/g, '').replace(/^0/, '62');
-                var waMsg = encodeURIComponent(`Assalamu'alaikum ${dm.picName || 'Bapak/Ibu'}, kami dari CV Arba'in Solo Raya ingin menanyakan kebutuhan restock produk herbal untuk ${dm.outletName}. Ada promo/pengiriman rute ${dm.city} minggu ini.`);
-                return `
-                  <div class="p-2.5 rounded-lg bg-surface-container-low/70 border border-border-subtle/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                    <div>
-                      <div class="flex items-center gap-1.5 flex-wrap">
-                        <span class="badge ${isCrit ? 'badge-danger' : 'badge-warning'}">${dm.churnRisk}</span>
-                        <span class="font-bold text-on-surface">${window.ArbaUtils.escapeHtml(dm.outletName)}</span>
-                        <span class="text-[11px] text-on-surface-variant">(${window.ArbaUtils.escapeHtml(dm.city)})</span>
-                      </div>
-                      <div class="text-[11px] text-on-surface-variant mt-0.5">
-                        Order terakhir: <b>${window.ArbaUtils.escapeHtml(dm.lastOrderDate)}</b> (${dm.daysSinceOrder} hari lalu · Siklus ~${dm.expectedCycleDays} hr) · Sales: <b>${window.ArbaUtils.escapeHtml(dm.salesRep)}</b>
-                      </div>
-                      <div class="text-[10px] font-semibold text-primary mt-0.5">
-                        Potensi omset berisiko: ${window.ArbaUtils.formatRupiah(dm.monthlyValueAtRisk)}/bln
-                      </div>
-                    </div>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                      <a
-                        href="https://wa.me/${cleanWa}?text=${waMsg}"
-                        target="_blank"
-                        rel="noreferrer"
-                        class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold no-underline flex items-center gap-1"
-                      >
-                        <span class="material-symbols-outlined text-[13px]">chat</span>
-                        <span>WA</span>
-                      </a>
-                      <button
-                        type="button"
-                        class="btn-churn-schedule px-2.5 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white text-[11px] font-semibold cursor-pointer border-0"
-                        data-outlet-id="${window.ArbaUtils.escapeHtml(dm.outletId)}"
-                        data-outlet-name="${window.ArbaUtils.escapeHtml(dm.outletName)}"
-                        data-sales-rep="${window.ArbaUtils.escapeHtml(dm.salesRep)}"
-                        data-days="${dm.daysSinceOrder}"
-                      >
-                        Jadwalkan
-                      </button>
-                    </div>
+          <div class="fold-body">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div class="seg-tabs" role="tablist">
+                <button type="button" role="tab" class="seg-tab btn-exec-ops-tab ${state.activeOpsTab === 'stream' ? 'is-active' : ''}" data-tab="stream">
+                  <span>Pesanan Masuk (PWA)</span>
+                  <span class="seg-tab-count">${filteredOrders.length}</span>
+                </button>
+                <button type="button" role="tab" class="seg-tab btn-exec-ops-tab ${state.activeOpsTab === 'sales' ? 'is-active' : ''}" data-tab="sales">
+                  <span>Produktivitas Tim Sales</span>
+                  <span class="seg-tab-count">${(analytics.salesPerformance || []).length}</span>
+                </button>
+              </div>
+
+              ${state.activeOpsTab === 'stream' ? `
+                <div class="flex flex-wrap items-center gap-2">
+                  <div class="flex items-center bg-surface-container-low px-2.5 py-1.5 rounded-lg border border-border-subtle/40">
+                    <span class="material-symbols-outlined text-on-surface-variant text-[16px] mr-1.5" aria-hidden="true">search</span>
+                    <input
+                      id="input-stream-search"
+                      value="${esc(state.streamSearch)}"
+                      aria-label="Cari outlet, sales, atau UUID pesanan"
+                      class="bg-transparent text-xs text-on-surface focus:outline-none w-36 sm:w-44 placeholder:text-on-surface-variant border-0"
+                      placeholder="Cari Outlet / UUID..."
+                      type="text"
+                    />
                   </div>
-                `;
-              }).join('')}
+                  <div class="flex items-center bg-surface-container-low rounded-lg p-0.5 border border-border-subtle/40">
+                    <button id="filter-stream-all" type="button" class="px-2.5 py-1 rounded text-[11px] transition-all cursor-pointer border-0 ${state.streamFilter === 'ALL' ? 'bg-surface-container-lowest text-primary font-bold shadow-xs' : 'bg-transparent text-on-surface-variant hover:text-on-surface'}">Semua</button>
+                    <button id="filter-stream-synced" type="button" class="px-2.5 py-1 rounded text-[11px] transition-all cursor-pointer border-0 ${state.streamFilter === 'SYNCED' ? 'bg-surface-container-lowest text-primary font-bold shadow-xs' : 'bg-transparent text-on-surface-variant hover:text-on-surface'}">Sync Sukses</button>
+                    <button id="filter-stream-pending" type="button" class="px-2.5 py-1 rounded text-[11px] transition-all cursor-pointer border-0 ${state.streamFilter === 'PENDING' ? 'bg-surface-container-lowest text-primary font-bold shadow-xs' : 'bg-transparent text-on-surface-variant hover:text-on-surface'}">Menunggu</button>
+                  </div>
+                </div>
+              ` : ''}
             </div>
-          </div>
 
-          <!-- Kanan (5 Kolom): Ringkasan Umur Piutang (AR Aging), Retur CDOB & Geofence (Ide 4 & 5) -->
-          <div class="lg:col-span-5 bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col justify-between gap-3">
-            <div>
-              <span class="font-label-sm text-label-sm uppercase tracking-wider text-primary font-bold">
-                Kolektibilitas Piutang &amp; Kepatuhan Lapangan
+            ${state.activeOpsTab === 'stream'
+              ? renderOrderStreamTable(paginatedStreamOrders, filteredOrders.length, totalStreamPages)
+              : renderSalesPerformanceTable(analytics.salesPerformance || [])}
+          </div>
+        </section>
+
+        <!-- PANEL 3: Ketahanan Stok, Proyeksi Produksi & Konsinyasi (Folded by Default) -->
+        <section id="sec-exec-planning" class="fold-section ${state.openSections.planning ? 'is-open' : ''}">
+          <button
+            type="button"
+            class="fold-header btn-exec-fold"
+            data-section="planning"
+            aria-expanded="${state.openSections.planning ? 'true' : 'false'}"
+          >
+            <div class="fold-header-left">
+              <span class="material-symbols-outlined text-[20px] text-secondary">analytics</span>
+              <h2 class="fold-title">Ketahanan Stok, Proyeksi &amp; Konsinyasi</h2>
+            </div>
+            <div class="fold-header-right">
+              <div class="fold-summary-pills">
+                <span class="badge badge-neutral">${products.length} SKU</span>
+                <span class="badge badge-primary">Proyeksi +${window.ArbaUtils.formatNumber(totalProdNeeded)} unit</span>
+                <span class="badge ${slowMoving.length > 0 ? 'badge-warning' : 'badge-neutral'}">${slowMoving.length} Konsinyasi Lambat</span>
+              </div>
+              <span class="fold-chevron">
+                <span class="material-symbols-outlined text-[18px]">expand_more</span>
               </span>
-              <h2 class="font-title-sm text-title-sm text-on-surface font-bold mb-2">
-                Umur Piutang (AR Aging) &amp; Status CDOB
-              </h2>
-
-              <div class="p-3 rounded-xl bg-surface-container-low border border-border-subtle/50 space-y-2 text-xs mb-3">
-                <div class="flex items-center justify-between">
-                  <span class="text-on-surface-variant font-semibold">Total Piutang Berjalan</span>
-                  <span class="font-mono font-bold text-sm text-on-surface">${window.ArbaUtils.formatRupiah((analytics.arAging && analytics.arAging.totalReceivables) || 0)}</span>
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
-                  <div class="p-2 rounded-lg bg-emerald-50 border border-emerald-200/70">
-                    <div class="text-[10px] font-bold text-emerald-800">0–30 Hari</div>
-                    <div class="font-mono font-bold text-[11px] text-emerald-900 mt-0.5">${window.ArbaUtils.formatRupiah((analytics.arAging && analytics.arAging.d0_30) || 0)}</div>
-                  </div>
-                  <div class="p-2 rounded-lg bg-amber-50 border border-amber-200/70">
-                    <div class="text-[10px] font-bold text-amber-800">31–60 Hari</div>
-                    <div class="font-mono font-bold text-[11px] text-amber-900 mt-0.5">${window.ArbaUtils.formatRupiah((analytics.arAging && analytics.arAging.d31_60) || 0)}</div>
-                  </div>
-                  <div class="p-2 rounded-lg bg-rose-50 border border-rose-200/70">
-                    <div class="text-[10px] font-bold text-rose-800">&gt;60 Hari</div>
-                    <div class="font-mono font-bold text-[11px] text-rose-900 mt-0.5">${window.ArbaUtils.formatRupiah((analytics.arAging && analytics.arAging.d60_plus) || 0)}</div>
-                  </div>
-                </div>
-              </div>
-
-              <div class="grid grid-cols-3 gap-2 text-xs">
-                <div class="p-2.5 rounded-lg bg-surface-container-low border border-border-subtle/40 text-center">
-                  <div class="font-bold text-base text-amber-700">${analytics.pendingReturnsCount || 0}</div>
-                  <div class="text-[10px] text-on-surface-variant font-semibold">Retur QC Pending</div>
-                </div>
-                <div class="p-2.5 rounded-lg bg-surface-container-low border border-border-subtle/40 text-center">
-                  <div class="font-bold text-base text-rose-700">${analytics.quarantinedReturnsCount || 0}</div>
-                  <div class="text-[10px] text-on-surface-variant font-semibold">Karantina Siap BAP</div>
-                </div>
-                <div class="p-2.5 rounded-lg bg-surface-container-low border border-border-subtle/40 text-center">
-                  <div class="font-bold text-base ${(analytics.geofenceAlertsCount || 0) > 0 ? 'text-rose-700' : 'text-emerald-700'}">${analytics.geofenceAlertsCount || 0}</div>
-                  <div class="text-[10px] text-on-surface-variant font-semibold">Alert GPS &gt;200m</div>
-                </div>
-              </div>
             </div>
+          </button>
 
-            <div class="grid grid-cols-2 gap-2 pt-1">
-              <button type="button" id="btn-exec-goto-crm-aging" class="py-2 px-3 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface text-[11px] font-semibold border border-border-subtle/60 cursor-pointer">
-                Kelola Piutang di CRM
+          <div class="fold-body">
+            <div class="seg-tabs" role="tablist">
+              <button type="button" role="tab" class="seg-tab btn-exec-plan-tab ${state.activePlanTab === 'forecast' ? 'is-active' : ''}" data-tab="forecast">
+                <span>Ketahanan &amp; Proyeksi SKU</span>
+                <span class="seg-tab-count">${mergedSkuPlanning.length}</span>
               </button>
-              <button type="button" id="btn-exec-goto-returns" class="py-2 px-3 rounded-lg bg-primary hover:bg-primary-container text-white text-[11px] font-semibold border-0 cursor-pointer">
-                Verifikasi Retur &amp; BAP
+              <button type="button" role="tab" class="seg-tab btn-exec-plan-tab ${state.activePlanTab === 'slow' ? 'is-active' : ''}" data-tab="slow">
+                <span>Konsinyasi Lambat Laku</span>
+                <span class="seg-tab-count ${slowMoving.length > 0 ? 'count-warning' : ''}">${slowMoving.length}</span>
               </button>
             </div>
+
+            ${state.activePlanTab === 'forecast'
+              ? renderUnifiedSkuPlanningTable(mergedSkuPlanning)
+              : renderSlowMovingList(slowMoving)}
           </div>
-        </div>
-
-        <!-- Section 3: Live Operations Table (PWA Stream) -->
-        <div id="sec-exec-stream" class="bg-surface-container-lowest p-space-lg rounded-xl shadow-xs border border-border-subtle/40 flex flex-col gap-space-md">
-          <!-- Header of Stream -->
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm">
-            <div class="flex items-center gap-3">
-              <div class="w-10 h-10 rounded-xl bg-primary-container text-white flex items-center justify-center shadow-xs">
-                <span class="material-symbols-outlined text-[24px]">phonelink_ring</span>
-              </div>
-              <div>
-                <h2 class="font-title-sm text-title-sm text-on-surface font-bold">
-                  Pesanan Lapangan Masuk Real-Time (PWA Stream)
-                </h2>
-                <p class="font-body-sm text-body-sm text-on-surface-variant">
-                  Aliran order dari aplikasi sales lapangan dengan sinkronisasi instan ke stok gudang
-                </p>
-              </div>
-            </div>
-
-            <!-- Filters & Live Sync Status -->
-            <div class="flex flex-wrap items-center gap-space-xs">
-              <div class="flex items-center bg-surface-container-low px-2.5 py-1.5 rounded-lg border border-border-subtle/30">
-                <span class="material-symbols-outlined text-on-surface-variant text-[18px] mr-1.5" aria-hidden="true">search</span>
-                <input
-                  id="input-stream-search"
-                  value="${window.ArbaUtils.escapeHtml(state.streamSearch)}"
-                  aria-label="Cari UUID pesanan atau nama outlet apotek"
-                  class="bg-transparent font-body-sm text-body-sm text-on-surface focus:outline-none w-36 sm:w-44 placeholder:text-on-surface-variant border-0"
-                  placeholder="Cari UUID / Outlet..."
-                  type="text"
-                />
-              </div>
-              <div class="flex items-center bg-surface-container-low rounded-lg p-0.5 border border-border-subtle/30">
-                <button
-                  id="filter-stream-all"
-                  class="px-2.5 py-1 rounded font-label-sm text-label-sm transition-all cursor-pointer ${
-                    state.streamFilter === 'ALL'
-                      ? 'bg-surface-container-lowest text-primary font-bold shadow-xs'
-                      : 'text-on-surface-variant hover:text-on-surface'
-                  }"
-                  type="button"
-                >
-                  Semua
-                </button>
-                <button
-                  id="filter-stream-synced"
-                  class="px-2.5 py-1 rounded font-label-sm text-label-sm transition-all cursor-pointer ${
-                    state.streamFilter === 'SYNCED'
-                      ? 'bg-surface-container-lowest text-primary font-bold shadow-xs'
-                      : 'text-on-surface-variant hover:text-on-surface'
-                  }"
-                  type="button"
-                >
-                  Sync Sukses
-                </button>
-                <button
-                  id="filter-stream-pending"
-                  class="px-2.5 py-1 rounded font-label-sm text-label-sm transition-all cursor-pointer ${
-                    state.streamFilter === 'PENDING'
-                      ? 'bg-surface-container-lowest text-primary font-bold shadow-xs'
-                      : 'text-on-surface-variant hover:text-on-surface'
-                  }"
-                  type="button"
-                >
-                  Menunggu Gudang
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Data Table Container -->
-          <div class="overflow-x-auto rounded-lg bg-surface-container-low/30 border border-border-subtle/30">
-            <table class="w-full text-left border-collapse">
-              <thead>
-                <tr class="bg-surface-container-low text-on-surface-variant font-label-sm text-label-sm uppercase tracking-wider h-10">
-                  <th class="px-4 py-2 font-bold">Client UUID</th>
-                  <th class="px-4 py-2 font-bold">Nama Outlet &amp; Kota</th>
-                  <th class="px-4 py-2 font-bold">Sales Rep</th>
-                  <th class="px-4 py-2 font-bold">Waktu Order</th>
-                  <th class="px-4 py-2 font-bold text-right">Total Nilai</th>
-                  <th class="px-4 py-2 font-bold">Metode / Termin</th>
-                  <th class="px-4 py-2 font-bold">Status Sinkronisasi</th>
-                  <th class="px-4 py-2 font-bold text-center">Aksi Cepat</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-border-subtle font-body-sm text-body-sm text-on-surface">
-                ${paginatedStreamOrders.map(function (order) {
-                  var isSynced = order.syncStatus === 'SYNCED_DEDUCTED';
-                  var initials = order.salesRep
-                    .split(' ')
-                    .map(function (w) { return w[0]; })
-                    .join('')
-                    .slice(0, 2);
-
-                  return `
-                    <tr class="hover:bg-surface-container-lowest transition-colors h-14">
-                      <td class="px-4 py-3 font-code-table text-code-table text-primary font-semibold">
-                        ${window.ArbaUtils.escapeHtml(order.clientUuid)}
-                      </td>
-                      <td class="px-4 py-3">
-                        <div class="font-semibold text-on-surface">${window.ArbaUtils.escapeHtml(order.outletName)}</div>
-                        <div class="text-label-sm text-on-surface-variant">
-                          ${window.ArbaUtils.escapeHtml(order.city)} • ID: ${window.ArbaUtils.escapeHtml(order.outletId)}
-                        </div>
-                      </td>
-                      <td class="px-4 py-3">
-                        <div class="flex items-center gap-2">
-                          <span class="w-6 h-6 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-label-sm" style="background: rgba(0,92,85,0.1); width:24px; height:24px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center;">
-                            ${window.ArbaUtils.escapeHtml(initials)}
-                          </span>
-                          <span>${window.ArbaUtils.escapeHtml(order.salesRep)}</span>
-                        </div>
-                      </td>
-                      <td class="px-4 py-3 font-code-table text-code-table text-on-surface-variant">
-                        ${window.ArbaUtils.escapeHtml(order.orderTime)}
-                      </td>
-                      <td class="px-4 py-3 text-right font-bold text-on-surface font-code-table text-code-table">
-                        ${window.ArbaUtils.formatRupiah(order.totalAmount)}
-                      </td>
-                      <td class="px-4 py-3">
-                        <span class="px-2 py-0.5 rounded bg-surface-container font-label-sm text-label-sm text-secondary font-semibold">
-                          ${window.ArbaUtils.escapeHtml(order.terms)}
-                        </span>
-                      </td>
-                      <td class="px-4 py-3">
-                        ${isSynced ? `
-                          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-status-success-bg text-status-success-text font-label-sm text-label-sm font-semibold">
-                            <span class="w-1.5 h-1.5 rounded-full bg-badge-green" style="display:inline-block; width:6px; height:6px;"></span>
-                            Synced &amp; Stok Terpotong
-                          </span>
-                        ` : `
-                          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-status-warning-bg text-status-warning-text font-label-sm text-label-sm font-semibold">
-                            <span class="w-1.5 h-1.5 rounded-full bg-badge-amber" style="display:inline-block; width:6px; height:6px;"></span>
-                            Menunggu Konfirmasi Gudang
-                          </span>
-                        `}
-                      </td>
-                      <td class="px-4 py-3 text-center">
-                        <div class="flex items-center justify-center gap-1">
-                          <button
-                            class="btn-inspect-order p-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-primary transition-colors cursor-pointer border-0"
-                            title="Lihat Detail Pesanan"
-                            data-order-id="${order.id}"
-                            type="button"
-                          >
-                            <span class="material-symbols-outlined text-[18px]">visibility</span>
-                          </button>
-                          <button
-                            class="btn-goto-ledger-row p-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-secondary transition-colors cursor-pointer border-0"
-                            title="Buku Besar"
-                            type="button"
-                          >
-                            <span class="material-symbols-outlined text-[18px]">receipt_long</span>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  `;
-                }).join('')}
-              </tbody>
-            </table>
-          </div>
-
-          <!-- Table Footer / Stream Pagination & Quick Sync Stats -->
-          <div class="flex flex-col sm:flex-row items-center justify-between gap-space-sm pt-space-xs text-on-surface-variant font-label-sm text-label-sm">
-            <div class="flex items-center gap-2">
-              <span>Menampilkan ${paginatedStreamOrders.length} dari ${filteredOrders.length} transaksi (Hal ${state.streamPage}/${totalStreamPages})</span>
-            </div>
-            <div class="flex items-center gap-1">
-              <button
-                id="btn-stream-prev"
-                class="px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-semibold cursor-pointer border-0 ${state.streamPage <= 1 ? 'opacity-40' : ''}"
-                type="button"
-              >
-                Sebelumnya
-              </button>
-              ${Array.from({ length: totalStreamPages }, function (_, idx) {
-                var pNum = idx + 1;
-                var active = pNum === state.streamPage;
-                return `
-                  <button
-                    class="btn-stream-page px-3 py-1.5 rounded-lg ${active ? 'bg-primary-container text-white font-bold' : 'bg-surface-container-low hover:bg-surface-container text-on-surface font-semibold'} cursor-pointer border-0"
-                    data-page="${pNum}"
-                    type="button"
-                  >
-                    ${pNum}
-                  </button>
-                `;
-              }).join('')}
-              <button
-                id="btn-stream-next"
-                class="px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-semibold cursor-pointer border-0 ${state.streamPage >= totalStreamPages ? 'opacity-40' : ''}"
-                type="button"
-              >
-                Berikutnya
-              </button>
-            </div>
-          </div>
-        </div>
+        </section>
       </div>
     `;
 
@@ -859,42 +479,501 @@
     bindEvents(container);
   }
 
+  function renderAlertTabContent(activeTab, ctx) {
+    var esc = window.ArbaUtils.escapeHtml;
+
+    if (activeTab === 'rop') {
+      if (ctx.ropAlarms.length === 0) {
+        return `<div class="p-5 text-center text-xs text-on-surface-variant bg-surface-container-low rounded-lg">Seluruh SKU berada di atas ambang Reorder Point (ROP).</div>`;
+      }
+      return `
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+          ${ctx.ropAlarms.map(function (al) {
+            return `
+              <div class="p-3 rounded-lg bg-surface-container-low/70 border border-border-subtle/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div class="min-w-0 flex-1">
+                  <div class="font-bold text-xs text-on-surface truncate">${esc(al.name)}</div>
+                  <div class="text-[11px] text-on-surface-variant mt-0.5">
+                    Saldo: <b class="text-amber-700 font-mono">${al.stock} unit</b> · ROP: <b class="font-mono">${al.rop}</b> (Defisit ${al.shortage})
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="btn-orange-alarm-restock px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white text-[11px] font-semibold cursor-pointer border-0 shrink-0 whitespace-nowrap"
+                  data-sku="${esc(al.sku)}"
+                  data-name="${esc(al.name)}"
+                >
+                  Pengadaan PO
+                </button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    if (activeTab === 'fefo') {
+      if (ctx.fefoAlarms.length === 0) {
+        return `<div class="p-5 text-center text-xs text-on-surface-variant bg-surface-container-low rounded-lg">Tidak ada batch mendekati kedaluwarsa di gudang maupun mitra apotek.</div>`;
+      }
+      return `
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-2.5 max-h-[320px] overflow-y-auto pr-1">
+          ${ctx.fefoAlarms.slice(0, 8).map(function (pk) {
+            var isApotek = pk.locationType === 'APOTEK_MITRA';
+            return `
+              <div class="p-3 rounded-lg bg-surface-container-low/70 border border-border-subtle/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="badge ${isApotek ? 'badge-warning' : 'badge-danger'}">${isApotek ? 'APOTEK' : 'GUDANG'}</span>
+                    <span class="font-bold text-xs text-on-surface truncate">${esc(pk.locationName)}</span>
+                  </div>
+                  <div class="text-[11px] text-on-surface-variant mt-1">
+                    <b class="text-on-surface">${esc(pk.productName)}</b> (${esc(pk.batch)}) · ED <b class="text-rose-600">${esc(pk.expiry)}</b> · ${pk.qty} unit
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="btn-pink-alarm-notify px-2.5 py-1.5 rounded-lg bg-surface-container-lowest hover:bg-primary hover:text-white text-on-surface text-[11px] font-semibold cursor-pointer border border-border-subtle shrink-0 whitespace-nowrap transition-colors"
+                  data-location-type="${esc(pk.locationType || '')}"
+                  data-outlet-id="${esc(pk.outletId || '')}"
+                  data-sku="${esc(pk.sku || '')}"
+                  data-location="${esc(pk.locationName)}"
+                  data-product="${esc(pk.productName)}"
+                  data-batch="${esc(pk.batch)}"
+                  data-sales="${esc(pk.salesRep)}"
+                >
+                  Tindak Lanjut FEFO
+                </button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    if (activeTab === 'churn') {
+      if (ctx.dormantOutlets.length === 0) {
+        return `<div class="p-5 text-center text-xs text-on-surface-variant bg-surface-container-low rounded-lg">Seluruh mitra aktif memesan sesuai siklus rutinnya.</div>`;
+      }
+      return `
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-2.5 max-h-[320px] overflow-y-auto pr-1">
+          ${ctx.dormantOutlets.slice(0, 6).map(function (dm) {
+            var isCrit = dm.churnRisk === 'KRITIS';
+            var cleanWa = String(dm.picPhone || '').replace(/\D/g, '').replace(/^0/, '62');
+            var waMsg = encodeURIComponent("Assalamu'alaikum " + (dm.picName || 'Bapak/Ibu') + ", kami dari CV Arba'in Solo Raya ingin menanyakan kebutuhan restock produk herbal untuk " + dm.outletName + '. Ada pengiriman rute ' + dm.city + ' minggu ini.');
+            return `
+              <div class="p-3 rounded-lg bg-surface-container-low/70 border border-border-subtle/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="badge ${isCrit ? 'badge-danger' : 'badge-warning'}">${esc(dm.churnRisk)}</span>
+                    <span class="font-bold text-on-surface truncate">${esc(dm.outletName)}</span>
+                    <span class="text-[11px] text-on-surface-variant">(${esc(dm.city)})</span>
+                  </div>
+                  <div class="text-[11px] text-on-surface-variant mt-0.5">
+                    Terakhir order <b>${dm.daysSinceOrder} hr lalu</b> (siklus ~${dm.expectedCycleDays} hr) · Risiko <b class="text-primary">${window.ArbaUtils.formatRupiah(dm.monthlyValueAtRisk)}/bln</b>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <a
+                    href="https://wa.me/${cleanWa}?text=${waMsg}"
+                    target="_blank"
+                    rel="noreferrer"
+                    class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold no-underline inline-flex items-center gap-1"
+                  >
+                    <span class="material-symbols-outlined text-[13px]">chat</span>
+                    <span>WA</span>
+                  </a>
+                  <button
+                    type="button"
+                    class="btn-churn-schedule px-2.5 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white text-[11px] font-semibold cursor-pointer border-0"
+                    data-outlet-id="${esc(dm.outletId)}"
+                    data-outlet-name="${esc(dm.outletName)}"
+                    data-sales-rep="${esc(dm.salesRep)}"
+                    data-days="${dm.daysSinceOrder}"
+                  >
+                    Jadwalkan
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    // Tab: Piutang (AR Aging) & Kepatuhan CDOB
+    var an = ctx.analytics;
+    return `
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+        <div class="lg:col-span-7 p-3.5 rounded-xl bg-surface-container-low/70 border border-border-subtle/50 flex flex-col justify-between gap-3 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="text-on-surface-variant font-semibold">Total Piutang Berjalan</span>
+            <span class="font-mono font-bold text-sm text-on-surface">${window.ArbaUtils.formatRupiah(ctx.arAging.totalReceivables || 0)}</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
+            <div class="p-2.5 rounded-lg bg-status-success-bg/50 border border-border-subtle/40">
+              <div class="text-[10px] font-bold text-status-success-text">0–30 Hari</div>
+              <div class="font-mono font-bold text-xs text-on-surface mt-0.5">${window.ArbaUtils.formatRupiah(ctx.arAging.d0_30 || 0)}</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-status-warning-bg/40 border border-border-subtle/40">
+              <div class="text-[10px] font-bold text-status-warning-text">31–60 Hari</div>
+              <div class="font-mono font-bold text-xs text-on-surface mt-0.5">${window.ArbaUtils.formatRupiah(ctx.arAging.d31_60 || 0)}</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-status-danger-bg/30 border border-border-subtle/40">
+              <div class="text-[10px] font-bold text-status-danger-text">&gt;60 Hari</div>
+              <div class="font-mono font-bold text-xs text-on-surface mt-0.5">${window.ArbaUtils.formatRupiah(ctx.arAging.d60_plus || 0)}</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5 flex flex-col justify-between gap-2.5">
+          <div class="grid grid-cols-3 gap-2 text-xs">
+            <div class="p-2.5 rounded-lg bg-surface-container-low/70 border border-border-subtle/50 text-center">
+              <div class="font-bold text-base text-amber-700">${an.pendingReturnsCount || 0}</div>
+              <div class="text-[10px] text-on-surface-variant font-semibold">Retur QC</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-surface-container-low/70 border border-border-subtle/50 text-center">
+              <div class="font-bold text-base text-rose-700">${an.quarantinedReturnsCount || 0}</div>
+              <div class="text-[10px] text-on-surface-variant font-semibold">Siap BAP</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-surface-container-low/70 border border-border-subtle/50 text-center">
+              <div class="font-bold text-base ${(an.geofenceAlertsCount || 0) > 0 ? 'text-rose-700' : 'text-emerald-700'}">${an.geofenceAlertsCount || 0}</div>
+              <div class="text-[10px] text-on-surface-variant font-semibold">GPS &gt;200m</div>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" id="btn-exec-goto-crm-aging" class="py-2 px-3 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface text-[11px] font-semibold border border-border-subtle/60 cursor-pointer">
+              Kelola Piutang CRM
+            </button>
+            <button type="button" id="btn-exec-goto-returns" class="py-2 px-3 rounded-lg bg-primary hover:bg-primary-container text-white text-[11px] font-semibold border-0 cursor-pointer">
+              Verifikasi Retur &amp; BAP
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderOrderStreamTable(paginatedOrders, totalFiltered, totalPages) {
+    var esc = window.ArbaUtils.escapeHtml;
+    return `
+      <div class="overflow-x-auto rounded-lg border border-border-subtle/40">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-surface-container-low text-on-surface-variant uppercase tracking-wider text-[11px]">
+              <th class="px-3 py-2.5 font-bold">Outlet &amp; Kota</th>
+              <th class="px-3 py-2.5 font-bold">Sales Rep</th>
+              <th class="px-3 py-2.5 font-bold">Waktu</th>
+              <th class="px-3 py-2.5 font-bold text-right">Total Nilai</th>
+              <th class="px-3 py-2.5 font-bold">Status</th>
+              <th class="px-3 py-2.5 font-bold text-center">Aksi</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border-subtle/40 text-on-surface">
+            ${paginatedOrders.length === 0 ? `
+              <tr><td colspan="6" class="p-6 text-center text-on-surface-variant">Tidak ada pesanan yang cocok dengan filter.</td></tr>
+            ` : paginatedOrders.map(function (order) {
+              var isSynced = order.syncStatus === 'SYNCED_DEDUCTED';
+              var isExpanded = Boolean(state.expandedOrderIds[order.id]);
+              return `
+                <tr class="expandable-row ${isExpanded ? 'is-expanded' : ''} hover:bg-surface-container-low/50 transition-colors" data-expand-order="${esc(order.id)}">
+                  <td class="px-3 py-2.5">
+                    <div class="flex items-center gap-2">
+                      <span class="expandable-row-chevron">
+                        <span class="material-symbols-outlined text-[16px]">chevron_right</span>
+                      </span>
+                      <div class="min-w-0">
+                        <div class="font-semibold text-on-surface truncate">${esc(order.outletName)}</div>
+                        <div class="text-[11px] text-on-surface-variant">${esc(order.city)}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="px-3 py-2.5 font-medium">${esc(order.salesRep)}</td>
+                  <td class="px-3 py-2.5 font-mono text-[11px] text-on-surface-variant whitespace-nowrap">${esc(order.orderTime)}</td>
+                  <td class="px-3 py-2.5 text-right font-mono font-bold text-on-surface whitespace-nowrap">${window.ArbaUtils.formatRupiah(order.totalAmount)}</td>
+                  <td class="px-3 py-2.5 whitespace-nowrap">
+                    ${isSynced ? `
+                      <span class="badge badge-success">Tersinkron</span>
+                    ` : `
+                      <span class="badge badge-warning">Menunggu Gudang</span>
+                    `}
+                  </td>
+                  <td class="px-3 py-2.5 text-center whitespace-nowrap">
+                    <div class="flex items-center justify-center gap-1">
+                      <button
+                        class="btn-inspect-order p-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-primary transition-colors cursor-pointer border-0"
+                        title="Lihat Detail Pesanan"
+                        data-order-id="${esc(order.id)}"
+                        type="button"
+                      >
+                        <span class="material-symbols-outlined text-[17px]">visibility</span>
+                      </button>
+                      <button
+                        class="btn-goto-ledger-row p-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-secondary transition-colors cursor-pointer border-0"
+                        title="Buka di Buku Besar Stok"
+                        type="button"
+                      >
+                        <span class="material-symbols-outlined text-[17px]">receipt_long</span>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                ${isExpanded ? `
+                  <tr class="expanded-row-detail">
+                    <td colspan="6">
+                      <div class="expanded-detail-grid">
+                        <div class="expanded-detail-item">
+                          <span class="expanded-detail-label">Client UUID</span>
+                          <span class="expanded-detail-value font-mono text-primary">${esc(order.clientUuid)}</span>
+                        </div>
+                        <div class="expanded-detail-item">
+                          <span class="expanded-detail-label">ID Outlet</span>
+                          <span class="expanded-detail-value font-mono">${esc(order.outletId)}</span>
+                        </div>
+                        <div class="expanded-detail-item">
+                          <span class="expanded-detail-label">Metode / Termin</span>
+                          <span class="expanded-detail-value">${esc(order.terms)}</span>
+                        </div>
+                        <div class="expanded-detail-item">
+                          <span class="expanded-detail-label">Koordinat GPS</span>
+                          <span class="expanded-detail-value font-mono">${esc(order.geofenceCoords || '-')}</span>
+                        </div>
+                        <div class="expanded-detail-item">
+                          <span class="expanded-detail-label">Item Dipesan</span>
+                          <span class="expanded-detail-value">${(order.items || []).length} SKU Herbal</span>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                ` : ''}
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="flex flex-col sm:flex-row items-center justify-between gap-2 text-on-surface-variant text-xs">
+        <span>Menampilkan ${paginatedOrders.length} dari ${totalFiltered} transaksi (Hal ${state.streamPage}/${totalPages})</span>
+        <div class="flex items-center gap-1">
+          <button id="btn-stream-prev" type="button" class="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-semibold cursor-pointer border-0 ${state.streamPage <= 1 ? 'opacity-40' : ''}">Sebelumnya</button>
+          ${Array.from({ length: totalPages }, function (_, idx) {
+            var pNum = idx + 1;
+            var active = pNum === state.streamPage;
+            return `<button type="button" class="btn-stream-page px-2.5 py-1 rounded-lg ${active ? 'bg-primary text-white font-bold' : 'bg-surface-container-low hover:bg-surface-container text-on-surface font-semibold'} cursor-pointer border-0" data-page="${pNum}">${pNum}</button>`;
+          }).join('')}
+          <button id="btn-stream-next" type="button" class="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-semibold cursor-pointer border-0 ${state.streamPage >= totalPages ? 'opacity-40' : ''}">Berikutnya</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderSalesPerformanceTable(salesPerformance) {
+    var esc = window.ArbaUtils.escapeHtml;
+    return `
+      <div class="overflow-x-auto rounded-lg border border-border-subtle/40">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-surface-container-low text-on-surface-variant uppercase tracking-wider text-[11px]">
+              <th class="px-3 py-2.5 font-bold">Sales Rep &amp; Rayon</th>
+              <th class="px-3 py-2.5 font-bold text-center">Kunjungan Hari Ini</th>
+              <th class="px-3 py-2.5 font-bold text-center">Effective Call</th>
+              <th class="px-3 py-2.5 font-bold text-right">Realisasi / Target Bulan</th>
+              <th class="px-3 py-2.5 font-bold text-right">Capaian</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border-subtle/40 text-on-surface">
+            ${salesPerformance.map(function (rep) {
+              var badgeCls = rep.revenuePct >= 85 ? 'badge-success' : (rep.revenuePct >= 70 ? 'badge-warning' : 'badge-danger');
+              return `
+                <tr class="hover:bg-surface-container-low/50 transition-colors">
+                  <td class="px-3 py-2.5">
+                    <div class="font-semibold text-on-surface">${esc(rep.name)}</div>
+                    <div class="text-[11px] text-on-surface-variant">${esc(rep.area)} · ${esc(rep.id)}</div>
+                  </td>
+                  <td class="px-3 py-2.5 text-center font-mono font-semibold">${rep.visitsToday} / ${rep.dailyVisitTarget}</td>
+                  <td class="px-3 py-2.5 text-center">
+                    <span class="font-semibold text-primary">${rep.ordersToday} order</span>
+                    <span class="text-[11px] text-on-surface-variant">(${rep.effectiveCallRate}%)</span>
+                  </td>
+                  <td class="px-3 py-2.5 text-right font-mono">
+                    <div class="font-semibold text-on-surface">${window.ArbaUtils.formatRupiah(rep.revenueMonth)}</div>
+                    <div class="text-[10px] text-on-surface-variant">Target: ${window.ArbaUtils.formatRupiah(rep.monthlyRevenueTarget)}</div>
+                  </td>
+                  <td class="px-3 py-2.5 text-right">
+                    <span class="badge ${badgeCls}">${rep.revenuePct}%</span>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderUnifiedSkuPlanningTable(rows) {
+    var esc = window.ArbaUtils.escapeHtml;
+    return `
+      <div class="overflow-x-auto rounded-lg border border-border-subtle/40">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-surface-container-low text-on-surface-variant uppercase tracking-wider text-[11px]">
+              <th class="px-3 py-2.5 font-bold">Produk &amp; Divisi</th>
+              <th class="px-3 py-2.5 font-bold">Saldo &amp; Ketahanan Hari</th>
+              <th class="px-3 py-2.5 font-bold text-right">ITR / Demand</th>
+              <th class="px-3 py-2.5 font-bold text-right">Realisasi Bln Ini</th>
+              <th class="px-3 py-2.5 font-bold text-right">Proyeksi &amp; Kuota Produksi</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border-subtle/40 text-on-surface">
+            ${rows.map(function (item, idx) {
+              var barWidth = Math.min(100, Math.round((item.daysOfCover / 60) * 100));
+              return `
+                <tr class="hover:bg-surface-container-low/50 transition-colors">
+                  <td class="px-3 py-2.5">
+                    <div class="font-bold text-on-surface">#${idx + 1} · ${esc(item.name)}</div>
+                    <div class="text-[11px] text-on-surface-variant font-mono">${esc(item.sku)} · ${esc(item.division)}</div>
+                  </td>
+                  <td class="px-3 py-2.5 min-w-[170px]">
+                    <div class="flex items-center justify-between gap-2 mb-1 font-mono text-[11px]">
+                      <span class="font-bold ${item.belowRop ? 'text-rose-600' : 'text-on-surface'}">${window.ArbaUtils.formatNumber(item.stock)} unit</span>
+                      <span class="${item.belowRop ? 'text-rose-600 font-bold' : 'text-primary font-semibold'}">~${item.daysOfCover} hari</span>
+                    </div>
+                    <div class="w-full bg-surface-container-high rounded-full h-1.5 overflow-hidden">
+                      <div class="${item.belowRop ? 'bg-rose-600' : 'bg-primary'} h-full rounded-full" style="width:${barWidth}%;"></div>
+                    </div>
+                  </td>
+                  <td class="px-3 py-2.5 text-right font-mono">
+                    <div class="font-semibold text-on-surface">${item.turnoverRatio}x/bln</div>
+                    <div class="text-[10px] text-on-surface-variant">${item.dailyDemand} unit/hr</div>
+                  </td>
+                  <td class="px-3 py-2.5 text-right font-mono font-bold text-primary whitespace-nowrap">
+                    ${window.ArbaUtils.formatNumber(item.soldMonth)} unit
+                  </td>
+                  <td class="px-3 py-2.5 text-right font-mono whitespace-nowrap">
+                    <div class="font-bold ${item.productionNeeded > 1000 ? 'text-rose-600' : 'text-emerald-700'}">+${window.ArbaUtils.formatNumber(item.productionNeeded)} unit</div>
+                    <div class="text-[10px] text-on-surface-variant">Est. ${window.ArbaUtils.formatNumber(item.forecastUnits)} unit</div>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderSlowMovingList(slowMoving) {
+    var esc = window.ArbaUtils.escapeHtml;
+    if (slowMoving.length === 0) {
+      return `<div class="p-5 text-center text-xs text-on-surface-variant bg-surface-container-low rounded-lg">Tidak ada inventaris konsinyasi lambat laku saat ini.</div>`;
+    }
+    return `
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-2.5 max-h-[360px] overflow-y-auto pr-1">
+        ${slowMoving.slice(0, 8).map(function (sm) {
+          return `
+            <div class="p-3 rounded-lg bg-surface-container-low/70 border border-border-subtle/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+              <div class="min-w-0 flex-1">
+                <div class="font-bold text-on-surface truncate">${esc(sm.outletName)} (${esc(sm.city)})</div>
+                <div class="text-[11px] text-on-surface-variant">${esc(sm.productName)} · Terjual <b>${sm.soldQty}/${sm.consignedQty}</b> · Sisa <b>${sm.remainingQty} unit</b></div>
+                <div class="text-[10px] text-rose-600 font-semibold mt-0.5">Mengendap ${sm.daysInOutlet} hari · PIC: ${esc(sm.salesRep)}</div>
+              </div>
+              <button
+                type="button"
+                class="btn-slow-moving-rotate px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-surface-container-lowest hover:bg-primary hover:text-white text-on-surface shrink-0 whitespace-nowrap cursor-pointer border border-border-subtle transition-colors"
+                data-outlet="${esc(sm.outletName)}"
+                data-product="${esc(sm.productName)}"
+                data-sales="${esc(sm.salesRep)}"
+                data-qty="${sm.remainingQty}"
+              >
+                Realokasi Stok
+              </button>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
   function bindEvents(container) {
-    // Advance Suite Quick Launchers
-    var btnAdvReb = container.querySelector('#btn-exec-adv-rebalance');
-    if (btnAdvReb && window.ArbaAdvanced) {
-      btnAdvReb.addEventListener('click', function () {
-        window.ArbaAdvanced.openConsignmentRebalancerModal();
-      });
-    }
-    var btnAdvTsp = container.querySelector('#btn-exec-adv-tsp');
-    if (btnAdvTsp && window.ArbaAdvanced) {
-      btnAdvTsp.addEventListener('click', function () {
-        window.ArbaAdvanced.openTspRouteOptimizerModal();
-      });
-    }
-    var btnAdvCred = container.querySelector('#btn-exec-adv-credit');
-    if (btnAdvCred && window.ArbaAdvanced) {
-      btnAdvCred.addEventListener('click', function () {
-        window.ArbaAdvanced.openCreditScoringModal();
-      });
-    }
-    var btnAdvQr = container.querySelector('#btn-exec-adv-qr');
-    if (btnAdvQr && window.ArbaAdvanced) {
-      btnAdvQr.addEventListener('click', function () {
-        window.ArbaAdvanced.openQrBatchModal({ initialTab: 'scanner' });
-      });
-    }
-    var btnAdvChain = container.querySelector('#btn-exec-adv-chain');
-    if (btnAdvChain && window.ArbaAdvanced) {
-      btnAdvChain.addEventListener('click', function () {
-        window.ArbaAdvanced.openLedgerChainAuditModal();
+    // Expand / Collapse All
+    var btnToggleAll = container.querySelector('#btn-exec-toggle-all');
+    if (btnToggleAll) {
+      btnToggleAll.addEventListener('click', function () {
+        var nextOpen = !(state.openSections.alerts && state.openSections.operations && state.openSections.planning);
+        state.openSections.alerts = nextOpen;
+        state.openSections.operations = nextOpen;
+        state.openSections.planning = nextOpen;
+        savePersistedUi(state);
+        renderExecutiveDashboard(container);
       });
     }
 
-    // Peringatan Stok Minimum (ROP) -> Langsung Proses Pengadaan Restock Gudang & Catat di Buku Besar
-    var orangeBtns = container.querySelectorAll('.btn-orange-alarm-restock');
-    orangeBtns.forEach(function (btn) {
+    // Individual Fold Section Toggles
+    container.querySelectorAll('.btn-exec-fold').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var key = btn.getAttribute('data-section');
+        if (!key) return;
+        state.openSections[key] = !state.openSections[key];
+        savePersistedUi(state);
+        renderExecutiveDashboard(container);
+      });
+    });
+
+    // Segmented Tab Switchers
+    container.querySelectorAll('.btn-exec-alert-tab').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.activeAlertTab = btn.getAttribute('data-tab') || 'rop';
+        savePersistedUi(state);
+        renderExecutiveDashboard(container);
+      });
+    });
+    container.querySelectorAll('.btn-exec-ops-tab').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.activeOpsTab = btn.getAttribute('data-tab') || 'stream';
+        savePersistedUi(state);
+        renderExecutiveDashboard(container);
+      });
+    });
+    container.querySelectorAll('.btn-exec-plan-tab').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.activePlanTab = btn.getAttribute('data-tab') || 'forecast';
+        savePersistedUi(state);
+        renderExecutiveDashboard(container);
+      });
+    });
+
+    // Interactive KPI Cards
+    var kpiOutlets = container.querySelector('#kpi-exec-outlets');
+    if (kpiOutlets) {
+      kpiOutlets.addEventListener('click', function () {
+        window.ArbaApp.navigate('b2b-crm-directory');
+      });
+    }
+    var kpiSales = container.querySelector('#kpi-exec-sales');
+    if (kpiSales) {
+      kpiSales.addEventListener('click', function () {
+        focusExecutiveSection('sec-exec-stream', 'sales');
+      });
+    }
+    var kpiStock = container.querySelector('#kpi-exec-stock');
+    if (kpiStock) {
+      kpiStock.addEventListener('click', function () {
+        focusExecutiveSection('sec-exec-rop-fefo', 'rop');
+      });
+    }
+
+    // Inline Expandable Order Rows
+    container.querySelectorAll('[data-expand-order]').forEach(function (row) {
+      row.addEventListener('click', function () {
+        var orderId = row.getAttribute('data-expand-order');
+        state.expandedOrderIds[orderId] = !state.expandedOrderIds[orderId];
+        renderExecutiveDashboard(container);
+      });
+    });
+
+    // ROP Restock action
+    container.querySelectorAll('.btn-orange-alarm-restock').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var sku = btn.getAttribute('data-sku');
         var name = btn.getAttribute('data-name');
@@ -902,14 +981,13 @@
           window.ArbaStore.quickRestockFromAlarm(sku);
         } else {
           window.ArbaApp.navigate('inventory-stock-ledger');
-          window.ArbaApp.showToast('Membuka Buku Besar Stok untuk menerbitkan PO Restock: ' + name, 'local_mall');
+          window.ArbaApp.showToast('Membuka Buku Besar Stok untuk PO Restock: ' + name, 'local_mall');
         }
       });
     });
 
-    // Slow-Moving Consignment -> Buka Smart Consignment Auto-Rebalancer Modal
-    var slowBtns = container.querySelectorAll('.btn-slow-moving-rotate');
-    slowBtns.forEach(function (btn) {
+    // Slow-Moving Consignment Reallocate
+    container.querySelectorAll('.btn-slow-moving-rotate').forEach(function (btn) {
       btn.addEventListener('click', function () {
         if (window.ArbaAdvanced && typeof window.ArbaAdvanced.openConsignmentRebalancerModal === 'function') {
           window.ArbaAdvanced.openConsignmentRebalancerModal();
@@ -934,9 +1012,8 @@
       });
     });
 
-    // Peringatan Masa Kedaluwarsa (FEFO) -> Eksekusi Realokasi / Prioritas FEFO & Perbarui Data Real-Time
-    var pinkBtns = container.querySelectorAll('.btn-pink-alarm-notify');
-    pinkBtns.forEach(function (btn) {
+    // FEFO Expiry Alarm Action
+    container.querySelectorAll('.btn-pink-alarm-notify').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var locType = btn.getAttribute('data-location-type');
         var outletId = btn.getAttribute('data-outlet-id');
@@ -953,13 +1030,13 @@
       });
     });
 
-    // Export Excel
+    // Export CSV
     var btnExcel = container.querySelector('#btn-export-excel');
     if (btnExcel) {
       btnExcel.addEventListener('click', function () {
         var appState = window.ArbaStore.getState();
         window.ArbaUtils.exportExecutiveReportToCsv(appState.orders, appState.products, appState.outlets);
-        window.ArbaApp.showToast("Berhasil mengunduh Rekap Eksekutif Omset & Penjualan B2B (.CSV)", 'table_chart');
+        window.ArbaApp.showToast('Berhasil mengunduh Rekap Eksekutif Omset & Penjualan B2B (.CSV)', 'table_chart');
       });
     }
 
@@ -971,39 +1048,16 @@
       });
     }
 
-    // Go to Inventory
+    // Go to Inventory from KPI 4 button
     var btnInventory = container.querySelector('#btn-goto-inventory');
     if (btnInventory) {
-      btnInventory.addEventListener('click', function () {
+      btnInventory.addEventListener('click', function (e) {
+        e.stopPropagation();
         window.ArbaApp.navigate('inventory-stock-ledger');
       });
     }
 
-    // Period toggle
-    var btnMonth = container.querySelector('#filter-period-month');
-    var btnQ1 = container.querySelector('#filter-period-q1');
-    if (btnMonth) {
-      btnMonth.addEventListener('click', function () {
-        state.periodFilter = 'month';
-        renderExecutiveDashboard(container);
-      });
-    }
-    if (btnQ1) {
-      btnQ1.addEventListener('click', function () {
-        state.periodFilter = 'q1';
-        renderExecutiveDashboard(container);
-      });
-    }
-
-    // At-Risk Dispatch Modal
-    var btnAtRisk = container.querySelector('#btn-at-risk-dispatch');
-    if (btnAtRisk) {
-      btnAtRisk.addEventListener('click', function () {
-        openAtRiskModal();
-      });
-    }
-
-    // Churn Radar: Jadwalkan Kunjungan Follow-up (Ide 3)
+    // Churn Radar Schedule
     container.querySelectorAll('.btn-churn-schedule').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var oId = btn.getAttribute('data-outlet-id');
@@ -1021,7 +1075,7 @@
       });
     });
 
-    // Quick jump to CRM AR Aging & Warehouse Returns
+    // Quick jump to CRM AR Aging & Inventory Returns
     var btnExecCrm = container.querySelector('#btn-exec-goto-crm-aging');
     if (btnExecCrm) {
       btnExecCrm.addEventListener('click', function () {
@@ -1032,6 +1086,11 @@
     if (btnExecRet) {
       btnExecRet.addEventListener('click', function () {
         window.ArbaApp.navigate('inventory-stock-ledger');
+        setTimeout(function () {
+          if (window.ArbaViews && typeof window.ArbaViews.focusInventorySection === 'function') {
+            window.ArbaViews.focusInventorySection('sec-inv-returns');
+          }
+        }, 60);
       });
     }
 
@@ -1040,6 +1099,7 @@
     if (searchInput) {
       searchInput.addEventListener('input', function (e) {
         state.streamSearch = e.target.value;
+        state.streamPage = 1;
         renderExecutiveDashboard(container);
         var inputNow = container.querySelector('#input-stream-search');
         if (inputNow) {
@@ -1056,47 +1116,52 @@
     if (btnAll) {
       btnAll.addEventListener('click', function () {
         state.streamFilter = 'ALL';
+        state.streamPage = 1;
         renderExecutiveDashboard(container);
       });
     }
     if (btnSynced) {
       btnSynced.addEventListener('click', function () {
         state.streamFilter = 'SYNCED';
+        state.streamPage = 1;
         renderExecutiveDashboard(container);
       });
     }
     if (btnPending) {
       btnPending.addEventListener('click', function () {
         state.streamFilter = 'PENDING';
+        state.streamPage = 1;
         renderExecutiveDashboard(container);
       });
     }
 
     // Order inspect buttons
-    var inspectBtns = container.querySelectorAll('.btn-inspect-order');
-    inspectBtns.forEach(function (btn) {
-      btn.addEventListener('click', function () {
+    container.querySelectorAll('.btn-inspect-order').forEach(function (btn) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
         var orderId = btn.getAttribute('data-order-id');
         var orders = window.ArbaStore.getState().orders;
         var order = orders.find(function (o) { return o.id === orderId; });
-        if (order) {
-          openDetailModal(order);
-        }
+        if (order) openDetailModal(order);
       });
     });
 
     // Ledger row jump buttons
-    var ledgerBtns = container.querySelectorAll('.btn-goto-ledger-row');
-    ledgerBtns.forEach(function (btn) {
-      btn.addEventListener('click', function () {
+    container.querySelectorAll('.btn-goto-ledger-row').forEach(function (btn) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
         window.ArbaApp.navigate('inventory-stock-ledger');
+        setTimeout(function () {
+          if (window.ArbaViews && typeof window.ArbaViews.focusInventorySection === 'function') {
+            window.ArbaViews.focusInventorySection('sec-inv-ledger');
+          }
+        }, 60);
       });
     });
 
     // Stream Pagination buttons
     var prevBtn = container.querySelector('#btn-stream-prev');
     var nextBtn = container.querySelector('#btn-stream-next');
-    var pageBtns = container.querySelectorAll('.btn-stream-page');
     if (prevBtn) {
       prevBtn.addEventListener('click', function () {
         if (state.streamPage > 1) {
@@ -1111,7 +1176,7 @@
         renderExecutiveDashboard(container);
       });
     }
-    pageBtns.forEach(function (btn) {
+    container.querySelectorAll('.btn-stream-page').forEach(function (btn) {
       btn.addEventListener('click', function () {
         state.streamPage = Number(btn.getAttribute('data-page')) || 1;
         renderExecutiveDashboard(container);
@@ -1119,14 +1184,43 @@
     });
   }
 
+  // Deep-link auto-unfold API (used by KPI cards, cross-view links, and ArbaCopilot)
+  function focusExecutiveSection(sectionId, tabOverride) {
+    if (sectionId === 'sec-exec-churn-aging') {
+      state.openSections.alerts = true;
+      state.activeAlertTab = tabOverride || 'churn';
+    } else if (sectionId === 'sec-exec-rop-fefo') {
+      state.openSections.alerts = true;
+      state.activeAlertTab = tabOverride || 'rop';
+    } else if (sectionId === 'sec-exec-stream') {
+      state.openSections.operations = true;
+      state.activeOpsTab = tabOverride || 'stream';
+    } else if (sectionId === 'sec-exec-planning') {
+      state.openSections.planning = true;
+      state.activePlanTab = tabOverride || 'forecast';
+    }
+    savePersistedUi(state);
+    if (lastContainer && document.body.contains(lastContainer)) {
+      renderExecutiveDashboard(lastContainer);
+      setTimeout(function () {
+        var targetId = sectionId === 'sec-exec-churn-aging' ? 'sec-exec-rop-fefo' : sectionId;
+        var el = document.getElementById(targetId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }, 40);
+    }
+  }
+
   // Quick Detail Modal
   function openDetailModal(order) {
+    var esc = window.ArbaUtils.escapeHtml;
     var modalHtml = `
       <div class="modal-dialog max-w-xl">
         <div class="modal-header">
           <div>
-            <span class="font-code-table text-xs text-primary font-semibold">${window.ArbaUtils.escapeHtml(order.clientUuid)}</span>
-            <h3 class="font-title-sm text-title-sm text-on-surface font-bold">${window.ArbaUtils.escapeHtml(order.outletName)}</h3>
+            <span class="font-code-table text-xs text-primary font-semibold">${esc(order.clientUuid)}</span>
+            <h3 class="font-title-sm text-title-sm text-on-surface font-bold">${esc(order.outletName)}</h3>
           </div>
           <button class="icon-btn" onclick="window.ArbaApp.closeModal()">
             <span class="material-symbols-outlined text-[20px]">close</span>
@@ -1137,15 +1231,15 @@
           <div class="grid grid-cols-2 gap-2 p-3 bg-surface-container-low rounded-lg text-xs">
             <div>
               <span class="text-on-surface-variant">Sales Rep:</span>
-              <p class="font-semibold text-on-surface">${window.ArbaUtils.escapeHtml(order.salesRep)} (${window.ArbaUtils.escapeHtml(order.salesRepId)})</p>
+              <p class="font-semibold text-on-surface">${esc(order.salesRep)} (${esc(order.salesRepId)})</p>
             </div>
             <div>
               <span class="text-on-surface-variant">Termin Pembayaran:</span>
-              <p class="font-semibold text-on-surface">${window.ArbaUtils.escapeHtml(order.terms)}</p>
+              <p class="font-semibold text-on-surface">${esc(order.terms)}</p>
             </div>
             <div>
               <span class="text-on-surface-variant">Koordinat GPS Outlet:</span>
-              <p class="font-mono text-on-surface">${window.ArbaUtils.escapeHtml(order.geofenceCoords)}</p>
+              <p class="font-mono text-on-surface">${esc(order.geofenceCoords)}</p>
             </div>
             <div>
               <span class="text-on-surface-variant">Total Nilai Faktur:</span>
@@ -1162,8 +1256,8 @@
                 return `
                   <div class="p-2.5 flex items-center justify-between text-xs bg-surface-container-lowest">
                     <div>
-                      <div class="font-semibold text-on-surface">${window.ArbaUtils.escapeHtml(it.name)}</div>
-                      <div class="text-[11px] text-on-surface-variant font-mono">${window.ArbaUtils.escapeHtml(it.batch)} • ${window.ArbaUtils.escapeHtml(it.fefoPriority)}</div>
+                      <div class="font-semibold text-on-surface">${esc(it.name)}</div>
+                      <div class="text-[11px] text-on-surface-variant font-mono">${esc(it.batch)} • ${esc(it.fefoPriority)}</div>
                     </div>
                     <div class="text-right">
                       <div class="font-bold text-on-surface">${it.quantity} unit</div>
@@ -1257,103 +1351,6 @@
     window.ArbaApp.openModal(modalHtml);
   }
 
-  // At-Risk Sales Visit Dispatch Modal
-  function openAtRiskModal() {
-    var modalHtml = `
-      <div class="modal-dialog max-w-xl">
-        <div class="modal-header">
-          <div class="flex items-center gap-2">
-            <span class="material-symbols-outlined text-badge-amber text-[24px]">send</span>
-            <h3 class="modal-title">Disposisi Kunjungan Prioritas (At-Risk Accounts)</h3>
-          </div>
-          <button class="icon-btn" onclick="window.ArbaApp.closeModal()">
-            <span class="material-symbols-outlined text-[20px]">close</span>
-          </button>
-        </div>
-
-        <div class="modal-body">
-          <p class="text-xs text-on-surface-variant">
-            Sistem mendeteksi 12 mitra yang belum melakukan repeat order &gt;30 hari. Kirimkan jadwal kunjungan langsung ke sales rep penanggung jawab di wilayah Solo Baru dan Boyolali.
-          </p>
-
-          <div class="space-y-2">
-            <div class="p-3 bg-surface-container-low rounded-lg text-xs space-y-1">
-              <div class="flex justify-between font-bold text-on-surface">
-                <span>Apotek Medika Boyolali</span>
-                <span class="text-badge-amber">38 Hari Tidak Ada Order</span>
-              </div>
-              <div class="text-slate-500">Sales Dedikasi: Budi Santoso • Termin Net 30 Hari</div>
-              <button
-                type="button"
-                id="btn-dispatch-medika"
-                class="mt-2 w-full py-1.5 bg-primary text-white rounded text-xs font-semibold hover:bg-primary-container cursor-pointer border-0"
-              >
-                Jadwalkan Kunjungan ke Outlet Ini
-              </button>
-            </div>
-
-            <div class="p-3 bg-surface-container-low rounded-lg text-xs space-y-1">
-              <div class="flex justify-between font-bold text-on-surface">
-                <span>Toko Herbal Sehat Karanganyar</span>
-                <span class="text-badge-amber">42 Hari Tidak Ada Order</span>
-              </div>
-              <div class="text-slate-500">Sales Dedikasi: Agus Hermawan • Termin COD Cash</div>
-              <button
-                type="button"
-                id="btn-dispatch-herbal"
-                class="mt-2 w-full py-1.5 bg-primary text-white rounded text-xs font-semibold hover:bg-primary-container cursor-pointer border-0"
-              >
-                Jadwalkan Kunjungan ke Outlet Ini
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div class="modal-footer">
-          <button onclick="window.ArbaApp.closeModal()" class="btn btn-outline" type="button">
-            Tutup
-          </button>
-        </div>
-      </div>
-    `;
-
-    window.ArbaApp.openModal(modalHtml);
-
-    // Bind inside modal
-    setTimeout(function () {
-      var btnMedika = document.getElementById('btn-dispatch-medika');
-      if (btnMedika) {
-        btnMedika.onclick = function () {
-          window.ArbaStore.scheduleSalesVisit({
-            outletId: 'AP-KRA-004',
-            outletName: 'Apotek Medika Boyolali',
-            salesRep: 'Budi Santoso',
-            scheduledDate: '2026-04-01T09:30',
-            purpose: 'Follow Up At-Risk',
-            notes: 'Tawarkan restock Madu Randu dan perpanjangan kelonggaran plafon kredit.'
-          });
-          window.ArbaApp.showToast('Disposisi terkirim ke Budi Santoso untuk Apotek Medika Boyolali', 'send');
-          window.ArbaApp.closeModal();
-        };
-      }
-
-      var btnHerbal = document.getElementById('btn-dispatch-herbal');
-      if (btnHerbal) {
-        btnHerbal.onclick = function () {
-          window.ArbaStore.scheduleSalesVisit({
-            outletId: 'AP-KRA-078',
-            outletName: 'Toko Herbal Sehat Karanganyar',
-            salesRep: 'Agus Hermawan',
-            scheduledDate: '2026-04-01T14:00',
-            purpose: 'Follow Up At-Risk',
-            notes: 'Edukasi produk baru Kapsul Temulawak dan penawaran sampel display gratis.'
-          });
-          window.ArbaApp.showToast('Disposisi terkirim ke Agus Hermawan untuk Toko Herbal Sehat', 'send');
-          window.ArbaApp.closeModal();
-        };
-      }
-    }, 50);
-  }
-
   window.ArbaViews.renderExecutiveDashboard = renderExecutiveDashboard;
+  window.ArbaViews.focusExecutiveSection = focusExecutiveSection;
 })();

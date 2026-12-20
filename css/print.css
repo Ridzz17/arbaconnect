@@ -164,7 +164,17 @@
     background-color: #f8fafc !important;
   }
 
-  /* Expand scrollable containers so no data is clipped on paper */
+  /* Expand scrollable containers & folded sections so no data is clipped on paper */
+  .fold-section:not(.is-open) .fold-body {
+    display: block !important;
+  }
+
+  .action-dropdown-menu,
+  .fold-chevron,
+  .expandable-row-chevron {
+    display: none !important;
+  }
+
   .overflow-y-auto,
   .overflow-x-auto,
   .overflow-hidden,

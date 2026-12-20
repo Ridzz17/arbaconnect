@@ -671,6 +671,7 @@ html.dark .app-header {
   justify-content: center;
   align-items: flex-start;
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .app-wrapper.pwa-mobile-only #field-sales-pwa-preview,
@@ -679,6 +680,78 @@ html.dark .app-header {
   border: 0 !important;
   box-shadow: none !important;
   min-height: 100vh !important;
+  min-height: 100dvh !important;
+}
+
+.app-wrapper.pwa-mobile-only .arba-copilot-fab {
+  bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* Unified Field Sales PWA Bottom Dock & Navigation Bar */
+.pwa-bottom-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 30;
+  background-color: #ffffff;
+  border-top: 1px solid #e2e8f0;
+  box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.06);
+}
+
+.pwa-bottom-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 0.35rem 0.25rem calc(0.35rem + env(safe-area-inset-bottom, 0px));
+  background-color: #ffffff;
+}
+
+.pwa-nav-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  min-height: 48px;
+  padding: 0.25rem 0.15rem;
+  border: 0;
+  background: transparent;
+  color: #64748b;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+  border-radius: 0.625rem;
+}
+
+.pwa-nav-item:hover {
+  background-color: #f8fafc;
+  color: #0f172a;
+}
+
+.pwa-nav-item.active {
+  color: #005c55;
+  font-weight: 700;
+}
+
+.pwa-nav-item .material-symbols-outlined {
+  font-size: 21px;
+  line-height: 1;
+}
+
+.pwa-nav-badge {
+  position: absolute;
+  top: 4px;
+  right: calc(50% - 20px);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 9999px;
+  background-color: #005c55;
+  color: #ffffff;
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
 }
 
 /* PWA Install Header Button & Floating Mobile Install Banner */
@@ -1068,7 +1141,6 @@ html.dark .app-header {
     max-height: none !important;
     overflow-y: visible !important;
     padding: 0.75rem !important;
-    padding-bottom: 5.5rem !important;
   }
 
   .pwa-kpi-strip {

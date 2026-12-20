@@ -470,8 +470,12 @@
     `;
 
     container.innerHTML = html;
+    bindProfileSettingsEvents(container, user, function () {
+      renderUserProfileSettings(container);
+    });
+  }
 
-    // Bind events for Profile Settings Page
+  function bindProfileSettingsEvents(container, user, reRenderFn) {
     var btnGotoMgmt = container.querySelector('#btn-goto-user-mgmt');
     if (btnGotoMgmt) {
       btnGotoMgmt.onclick = function () {
@@ -567,7 +571,6 @@
       };
     }
 
-    // Bind events for 2FA Setup / Enable / Disable / Recovery Codes
     function show2faAlert(msg, isError) {
       var box = container.querySelector('#twofa-alert');
       if (!box) return;
@@ -592,7 +595,7 @@
     if (btnDismissRecovery) {
       btnDismissRecovery.onclick = function () {
         pendingRecoveryCodes = null;
-        renderUserProfileSettings(container);
+        reRenderFn();
       };
     }
 
@@ -614,7 +617,7 @@
             return;
           }
           pending2faSetup = { secret: data.secret, otpauthUri: data.otpauthUri };
-          renderUserProfileSettings(container);
+          reRenderFn();
         } catch (err) {
           show2faAlert('Terjadi kesalahan koneksi saat setup 2FA.', true);
         }
@@ -635,7 +638,7 @@
     if (btnCancel2fa) {
       btnCancel2fa.onclick = function () {
         pending2faSetup = null;
-        renderUserProfileSettings(container);
+        reRenderFn();
       };
     }
 
@@ -663,7 +666,7 @@
           pendingRecoveryCodes = data.recoveryCodes || [];
           window.ArbaStore.loginUser(data.user, { preservePath: true, silent: true });
           window.ArbaApp.showToast('Autentikasi 2FA berhasil diaktifkan!', 'verified_user');
-          renderUserProfileSettings(container);
+          reRenderFn();
         } catch (err) {
           show2faAlert('Gagal mengaktifkan 2FA.', true);
         }
@@ -694,12 +697,238 @@
           pendingRecoveryCodes = null;
           window.ArbaStore.loginUser(data.user, { preservePath: true, silent: true });
           window.ArbaApp.showToast('Autentikasi 2FA dinonaktifkan.', 'lock_open');
-          renderUserProfileSettings(container);
+          reRenderFn();
         } catch (err) {
           show2faAlert('Gagal menghubungi server untuk menonaktifkan 2FA.', true);
         }
       };
     }
+  }
+
+  // ===========================================================================
+  // 1B. MOBILE AKUN TAB (Dipakai oleh Field Sales Unified PWA Shell)
+  // ===========================================================================
+  function renderMobileAccountTab(container) {
+    var appState = window.ArbaStore.getState();
+    var user = appState.currentUser;
+    if (!user) {
+      if (window.ArbaAuth && typeof window.ArbaAuth.showLoginPortal === 'function') {
+        window.ArbaAuth.showLoginPortal();
+      }
+      return;
+    }
+
+    var roleInfo = ROLE_LABELS[user.role] || ROLE_LABELS['field-sales'];
+    var qLen = (appState.offlineQueue && appState.offlineQueue.length) || 0;
+
+    var html = `
+      <div class="space-y-3">
+        <!-- Identity Header Card -->
+        <div class="p-3.5 rounded-xl flex items-center gap-3" style="background:#f8fafc; border:1px solid #e2e8f0;">
+          <div style="width:48px; height:48px; border-radius:14px; background:${window.ArbaUtils.safeHexColor(user.badgeColor, '#005c55')}; color:#fff; display:flex; align-items:center; justify-content:center; font-size:18px; font-weight:800; flex-shrink:0;">
+            ${window.ArbaUtils.escapeHtml(user.avatarInitials || 'US')}
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="font-bold text-sm text-slate-900 truncate">${window.ArbaUtils.escapeHtml(user.name)}</div>
+            <div class="text-[11px] text-slate-600 truncate">${window.ArbaUtils.escapeHtml(user.title)} · ${window.ArbaUtils.escapeHtml(user.division)}</div>
+            <div class="text-[10px] font-mono mt-0.5" style="color:#005c55;">@${window.ArbaUtils.escapeHtml(user.username)} · ${window.ArbaUtils.escapeHtml(user.id)}</div>
+          </div>
+        </div>
+
+        <!-- Session, Sync & Idle Lock Info -->
+        <div class="p-3 rounded-xl text-[11px] space-y-1.5" style="background:#fff; border:1px solid #e2e8f0;">
+          <div class="flex items-center justify-between">
+            <span class="text-slate-500">Status Koneksi</span>
+            <span class="font-bold" style="color:${appState.isOnline ? '#15803d' : '#b45309'};">${appState.isOnline ? 'Online' : 'Offline'} (${qLen} antrean)</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-slate-500">Kunci Layar Otomatis</span>
+            <span class="font-semibold text-slate-800">${user.role === 'field-sales' ? '6 jam → Kunci PIN' : 'Sesi Web'}</span>
+          </div>
+          ${qLen > 0 ? `
+            <button type="button" id="btn-pwa-akun-sync" class="w-full py-1.5 rounded-lg text-[11px] font-bold cursor-pointer border-0" style="background:#005c55; color:#fff; width:100%;">
+              Sinkronkan ${qLen} Antrean Sekarang
+            </button>
+          ` : ''}
+        </div>
+
+        <!-- Form 1: Edit Profil -->
+        <div class="p-3.5 rounded-xl space-y-2.5" style="background:#fff; border:1px solid #e2e8f0;">
+          <div class="flex items-center gap-1 font-bold text-xs text-slate-900">
+            <span class="material-symbols-outlined text-[16px]" style="color:#005c55;">badge</span>
+            <span>Edit Profil</span>
+            ${window.ArbaApp.infoBtn('Perubahan langsung tersimpan di perangkat lokal & disinkronkan ke Server SQL Pusat.', 'Informasi penyimpanan profil')}
+          </div>
+          <form id="form-edit-own-profile" class="space-y-2 text-xs">
+            <div>
+              <label class="block font-semibold text-slate-700 mb-0.5 text-[11px]">Nama Lengkap</label>
+              <input type="text" id="prof-name" required value="${window.ArbaUtils.escapeHtml(user.name)}" class="w-full p-2 rounded-lg border border-slate-200 bg-slate-50 text-slate-900 text-xs" style="width:100%; border:1px solid #e2e8f0;" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block font-semibold text-slate-700 mb-0.5 text-[11px]">Username</label>
+                <input type="text" id="prof-username" required value="${window.ArbaUtils.escapeHtml(user.username)}" class="w-full p-2 rounded-lg border border-slate-200 bg-slate-50 text-slate-900 font-mono text-xs" style="width:100%; border:1px solid #e2e8f0;" />
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-700 mb-0.5 text-[11px]">Telepon / WA</label>
+                <input type="text" id="prof-phone" value="${window.ArbaUtils.escapeHtml(user.phone || '')}" class="w-full p-2 rounded-lg border border-slate-200 bg-slate-50 text-slate-900 font-mono text-xs" style="width:100%; border:1px solid #e2e8f0;" />
+              </div>
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-0.5 text-[11px]">Email Resmi</label>
+              <input type="email" id="prof-email" required value="${window.ArbaUtils.escapeHtml(user.email)}" class="w-full p-2 rounded-lg border border-slate-200 bg-slate-50 text-slate-900 text-xs" style="width:100%; border:1px solid #e2e8f0;" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block font-semibold text-slate-700 mb-0.5 text-[11px]">Jabatan</label>
+                <input type="text" id="prof-title" required value="${window.ArbaUtils.escapeHtml(user.title)}" class="w-full p-2 rounded-lg border border-slate-200 bg-slate-50 text-slate-900 text-xs" style="width:100%; border:1px solid #e2e8f0;" />
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-700 mb-0.5 text-[11px]">Rayon / Divisi</label>
+                <input type="text" id="prof-division" required value="${window.ArbaUtils.escapeHtml(user.division)}" class="w-full p-2 rounded-lg border border-slate-200 bg-slate-50 text-slate-900 text-xs" style="width:100%; border:1px solid #e2e8f0;" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block font-semibold text-slate-700 mb-0.5 text-[11px]">Inisial</label>
+                <input type="text" id="prof-initials" maxlength="2" required value="${window.ArbaUtils.escapeHtml(user.avatarInitials || 'US')}" class="w-full p-2 rounded-lg border border-slate-200 bg-slate-50 text-slate-900 font-mono font-bold uppercase text-xs" style="width:100%; border:1px solid #e2e8f0;" />
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-700 mb-0.5 text-[11px]">Warna Badge</label>
+                <input type="color" id="prof-color" value="${window.ArbaUtils.safeHexColor(user.badgeColor, '#005c55')}" class="w-full h-9 p-1 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer" style="width:100%; border:1px solid #e2e8f0;" />
+              </div>
+            </div>
+            <button type="submit" class="w-full py-2 rounded-lg text-xs font-bold cursor-pointer border-0" style="background:#005c55; color:#fff; width:100%;">
+              Simpan Perubahan Profil
+            </button>
+          </form>
+        </div>
+
+        <!-- Form 2: Password & PIN Offline -->
+        <div class="p-3.5 rounded-xl space-y-2.5" style="background:#fff; border:1px solid #e2e8f0;">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-1 font-bold text-xs text-slate-900">
+              <span class="material-symbols-outlined text-[16px]" style="color:#d97706;">lock_reset</span>
+              <span>Password &amp; PIN Offline</span>
+              ${window.ArbaApp.infoBtn('Gunakan kombinasi kata sandi baru yang kuat. Berlaku untuk login Online maupun Offline.', 'Informasi password')}
+            </div>
+            <button type="button" id="btn-toggle-pw-fields" class="text-[11px] font-semibold px-2 py-1 rounded border-0 cursor-pointer" style="background:#f1f5f9; color:#334155;">Lihat</button>
+          </div>
+          <div id="pw-change-alert" style="display:none;" class="p-2.5 rounded-lg text-[11px] font-semibold"></div>
+          <form id="form-change-own-password" class="space-y-2 text-xs">
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block font-semibold text-slate-700 mb-0.5 text-[11px]">Password Saat Ini</label>
+                <input type="password" id="pw-current" required class="pw-field-toggle w-full p-2 rounded-lg bg-slate-50 text-slate-900 font-mono text-xs" style="width:100%; border:1px solid #e2e8f0;" />
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-700 mb-0.5 text-[11px]">PIN Offline</label>
+                <input type="password" id="pw-new-pin" maxlength="8" value="${window.ArbaUtils.escapeHtml(user.pin || '123456')}" class="pw-field-toggle w-full p-2 rounded-lg bg-slate-50 text-slate-900 font-mono text-xs" style="width:100%; border:1px solid #e2e8f0;" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block font-semibold text-slate-700 mb-0.5 text-[11px]">Password Baru</label>
+                <input type="password" id="pw-new" required class="pw-field-toggle w-full p-2 rounded-lg bg-slate-50 text-slate-900 font-mono text-xs" style="width:100%; border:1px solid #e2e8f0;" />
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-700 mb-0.5 text-[11px]">Ulangi Password</label>
+                <input type="password" id="pw-confirm" required class="pw-field-toggle w-full p-2 rounded-lg bg-slate-50 text-slate-900 font-mono text-xs" style="width:100%; border:1px solid #e2e8f0;" />
+              </div>
+            </div>
+            <button type="submit" class="w-full py-2 rounded-lg text-xs font-bold cursor-pointer border-0" style="background:#d97706; color:#fff; width:100%;">
+              Perbarui Password &amp; PIN
+            </button>
+          </form>
+        </div>
+
+        <!-- Form 3: 2FA Authenticator -->
+        <div class="p-3.5 rounded-xl space-y-2.5" style="background:#fff; border:1px solid #e2e8f0;">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-1 font-bold text-xs text-slate-900">
+              <span class="material-symbols-outlined text-[16px]" style="color:#005c55;">verified_user</span>
+              <span>Autentikasi 2FA</span>
+            </div>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold" style="${user.totpEnabled ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;'}">
+              ${user.totpEnabled ? '2FA AKTIF' : 'BELUM AKTIF'}
+            </span>
+          </div>
+          <div id="twofa-alert" style="display:none;" class="p-2.5 rounded-lg text-[11px] font-semibold"></div>
+
+          ${pendingRecoveryCodes && pendingRecoveryCodes.length ? `
+            <div class="p-3 rounded-lg text-[11px] space-y-2" style="background:#ecfdf5; border:1px solid #6ee7b7; color:#065f46;">
+              <div class="font-bold">Simpan Kode Pemulihan (1x pakai):</div>
+              <div class="grid grid-cols-2 gap-1.5">
+                ${pendingRecoveryCodes.map(function (rc) {
+                  return `<div class="p-1.5 rounded bg-white text-center font-mono font-bold text-slate-900" style="border:1px solid #a7f3d0;">${window.ArbaUtils.escapeHtml(rc)}</div>`;
+                }).join('')}
+              </div>
+              <div class="flex gap-1.5">
+                <button type="button" id="btn-copy-recovery-codes" class="flex-1 py-1.5 rounded font-bold border-0 cursor-pointer" style="background:#059669; color:#fff;">Salin</button>
+                <button type="button" id="btn-dismiss-recovery-codes" class="flex-1 py-1.5 rounded font-bold cursor-pointer" style="background:#fff; color:#065f46; border:1px solid #6ee7b7;">Sudah Disimpan</button>
+              </div>
+            </div>
+          ` : ''}
+
+          ${!user.totpEnabled ? `
+            ${!pending2faSetup ? `
+              <button type="button" id="btn-start-2fa-setup" class="w-full py-2 rounded-lg text-xs font-bold cursor-pointer border-0 flex items-center justify-center gap-1.5" style="background:#005c55; color:#fff; width:100%;">
+                <span class="material-symbols-outlined text-[16px]">qr_code_2</span>
+                <span>Aktifkan Authenticator</span>
+              </button>
+            ` : `
+              <div class="space-y-2.5 text-xs">
+                <div class="flex justify-center p-2 rounded-lg bg-white" style="border:1px solid #e2e8f0;">
+                  ${window.ArbaUtils.generateQrSvg(pending2faSetup.otpauthUri, 150)}
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <code class="px-2 py-1 rounded bg-slate-100 font-mono text-[10px] font-bold truncate" style="color:#005c55;">${window.ArbaUtils.escapeHtml((pending2faSetup.secret || '').replace(/(.{4})/g, '$1 ').trim())}</code>
+                  <button type="button" id="btn-copy-2fa-secret" class="px-2 py-1 rounded text-[10px] font-bold cursor-pointer shrink-0" style="background:#f1f5f9; border:1px solid #cbd5e1;">Salin Secret</button>
+                </div>
+                <form id="form-verify-enable-2fa" class="space-y-2">
+                  <input type="text" id="input-enable-2fa-code" required maxlength="6" inputmode="numeric" placeholder="Kode 6 digit" class="w-full p-2 rounded-lg text-center font-mono font-bold text-sm" style="width:100%; border:1px solid #cbd5e1;" />
+                  <div class="flex gap-2">
+                    <button type="button" id="btn-cancel-2fa-setup" class="flex-1 py-2 rounded-lg font-bold cursor-pointer" style="background:#fff; color:#475569; border:1px solid #cbd5e1;">Batal</button>
+                    <button type="submit" class="flex-1 py-2 rounded-lg font-bold cursor-pointer border-0" style="background:#059669; color:#fff;">Aktifkan</button>
+                  </div>
+                </form>
+              </div>
+            `}
+          ` : `
+            <div class="text-[11px] text-slate-600">Sisa kode pemulihan: <b>${Number(user.totpRecoveryCount || 0)} kode</b></div>
+            <form id="form-disable-2fa" class="space-y-2 text-xs">
+              <input type="password" id="disable-2fa-pw" required placeholder="Password saat ini" class="w-full p-2 rounded-lg font-mono text-xs" style="width:100%; border:1px solid #fecaca;" />
+              <input type="text" id="disable-2fa-code" required placeholder="Kode 6-digit / pemulihan" class="w-full p-2 rounded-lg font-mono text-xs" style="width:100%; border:1px solid #fecaca;" />
+              <button type="submit" class="w-full py-2 rounded-lg text-xs font-bold cursor-pointer border-0" style="background:#e11d48; color:#fff; width:100%;">Nonaktifkan 2FA</button>
+            </form>
+          `}
+        </div>
+
+        <!-- Logout -->
+        <button
+          id="btn-profile-page-logout"
+          type="button"
+          class="w-full py-2.5 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5"
+          style="background:#fff1f2; color:#be123c; border:1px solid #fecdd3; width:100%;"
+        >
+          <span class="material-symbols-outlined text-[17px]">logout</span>
+          <span>Keluar Sesi (Logout)</span>
+        </button>
+      </div>
+    `;
+
+    container.innerHTML = html;
+
+    var btnSync = container.querySelector('#btn-pwa-akun-sync');
+    if (btnSync) {
+      btnSync.onclick = function () {
+        if (window.ArbaStore && window.ArbaStore.syncNow) window.ArbaStore.syncNow();
+      };
+    }
+
+    bindProfileSettingsEvents(container, user, function () {
+      renderMobileAccountTab(container);
+    });
   }
 
   // ===========================================================================
@@ -1250,5 +1479,6 @@
 
   window.ArbaViews.renderUserProfileSettings = renderUserProfileSettings;
   window.ArbaViews.renderUserManagement = renderUserManagement;
+  window.ArbaViews.renderMobileAccountTab = renderMobileAccountTab;
 })();
 

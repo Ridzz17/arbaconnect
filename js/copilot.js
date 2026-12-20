@@ -178,15 +178,22 @@
 
     if (sectionId) {
       setTimeout(function () {
-        var el = document.getElementById(sectionId);
-        if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          el.classList.add('arba-copilot-target-highlight');
-          setTimeout(function () {
-            el.classList.remove('arba-copilot-target-highlight');
-          }, 2200);
+        if (path === 'executive-dashboard' && window.ArbaViews && typeof window.ArbaViews.focusExecutiveSection === 'function') {
+          window.ArbaViews.focusExecutiveSection(sectionId);
+        } else if (path === 'inventory-stock-ledger' && window.ArbaViews && typeof window.ArbaViews.focusInventorySection === 'function') {
+          window.ArbaViews.focusInventorySection(sectionId);
         }
-      }, 140);
+        setTimeout(function () {
+          var el = document.getElementById(sectionId);
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            el.classList.add('arba-copilot-target-highlight');
+            setTimeout(function () {
+              el.classList.remove('arba-copilot-target-highlight');
+            }, 2200);
+          }
+        }, 60);
+      }, 120);
     }
   }
 

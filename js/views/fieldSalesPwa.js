@@ -133,14 +133,14 @@
     var isCreditTerm = /Net|Jatuh Tempo/i.test(state.selectedTerm);
     var overCredit = isCreditTerm && totalAmount > (currentOutlet.creditRemaining || 0);
     var isSuperAdminUser = appState.currentUser && appState.currentUser.role === 'super-admin';
-    var canToggleFullscreen = isSuperAdminUser || isFieldSalesRole;
+    var canToggleFullscreen = isSuperAdminUser;
     var wrapperEl = document.querySelector('.app-wrapper');
     var isFullscreenMode = Boolean(wrapperEl && wrapperEl.classList.contains('pwa-mobile-only'));
 
     var html = `
       <div class="flex flex-col items-center w-full ${isFullscreenMode ? '' : 'pb-12'}">
         ${canToggleFullscreen && !isFullscreenMode ? `
-          <!-- Viewport Control Bar (Super Admin & Sales Lapangan) -->
+          <!-- Viewport Control Bar (Super Admin Preview) -->
           <div class="w-full max-w-[420px] flex items-center justify-between mb-3 bg-surface-container-lowest p-2.5 rounded-xl border border-border-subtle/50 text-xs text-on-surface-variant">
             <div class="flex items-center gap-1.5">
               <span class="material-symbols-outlined text-primary text-[18px]">smartphone</span>
@@ -160,14 +160,20 @@
         <!-- Field Sales Main Application Container -->
         <div
           id="field-sales-pwa-preview"
-          class="w-full transition-all duration-200 max-w-[420px] bg-surface overflow-hidden ${isFullscreenMode ? 'min-h-screen' : 'rounded-3xl border border-border-subtle/70 shadow-xl'}"
-          style="max-width: 420px;${isFullscreenMode ? ' min-height: 100vh;' : ' border-radius: 28px;'}"
+          class="w-full transition-all duration-200 max-w-[420px] bg-surface ${isFullscreenMode ? 'min-h-screen' : 'rounded-3xl border border-border-subtle/70 shadow-xl'}"
+          style="max-width: 420px; overflow: clip;${isFullscreenMode ? ' min-height: 100dvh;' : ' border-radius: 28px;'}"
         >
           <!-- App Frame -->
-          <div class="pwa-app-frame flex flex-col ${isFullscreenMode ? 'min-h-screen' : 'min-h-[680px] rounded-2xl'} bg-white text-slate-900 relative overflow-hidden" style="position:relative; background:#fff; min-height:${isFullscreenMode ? '100vh' : '680px'};">
+          <div class="pwa-app-frame flex flex-col ${isFullscreenMode ? 'min-h-screen' : 'min-h-[680px] rounded-2xl'} bg-white text-slate-900 relative" style="position:relative; display:flex; flex-direction:column; background:#fff; min-height:${isFullscreenMode ? '100dvh' : '680px'};">
             <!-- Top Bar - Sales Profile & Sync Status -->
-            <div class="bg-[#005c55] text-white px-4 py-3 sticky top-0 z-30 shadow-xs flex items-center justify-between" style="background:#005c55; color:#fff;">
-              <div class="flex items-center gap-2.5 min-w-0">
+            <div class="bg-[#005c55] text-white px-4 py-3 sticky top-0 z-30 shadow-xs flex items-center justify-between gap-2" style="background:#005c55; color:#fff;">
+              <button
+                type="button"
+                id="btn-pwa-top-profile"
+                class="flex items-center gap-2.5 min-w-0 bg-transparent border-0 p-0 cursor-pointer"
+                style="text-align:left; color:#fff;"
+                title="Buka Akun & Profil"
+              >
                 <div class="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center font-bold text-xs text-white shrink-0" style="width:32px; height:32px; border-radius:50%; background:rgba(255,255,255,0.2); display:flex; align-items:center; justify-content:center; flex-shrink:0;">
                   ${repInitials}
                 </div>
@@ -176,68 +182,76 @@
                     <span class="font-bold text-xs leading-tight text-white truncate">${currentRep}</span>
                     <span class="text-[11px] text-teal-100 font-medium truncate">${appState.currentUser.division || 'Sales Lapangan'}</span>
                   ` : `
-                    <select
-                      id="pwa-rep-select"
-                      aria-label="Pilih akun sales"
-                      class="font-bold text-xs leading-tight cursor-pointer border-0"
-                      style="background:transparent; color:#fff; padding:0; max-width:150px;"
-                    >
-                      ${salesTeam.map(function (s) {
-                        return `<option value="${s.name}" style="color:#0f172a;" ${s.name === currentRep ? 'selected' : ''}>${s.name}</option>`;
-                      }).join('')}
-                    </select>
+                    <span class="font-bold text-xs leading-tight text-white truncate">${currentRep}</span>
                     <span class="text-[11px] text-teal-100 font-medium">Sales Lapangan · Solo Raya</span>
                   `}
                 </div>
-              </div>
-
-              <!-- Network Sync Status Indicator Button -->
-              <button
-                id="btn-pwa-online-toggle"
-                title="Status Koneksi & Sinkronisasi Data"
-                class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors border-0 ${
-                  isOnline
-                    ? 'bg-white/15 text-white hover:bg-white/25'
-                    : 'bg-amber-400 text-slate-950 font-bold'
-                }"
-                style="${isOnline ? 'background:rgba(255,255,255,0.18); color:#fff;' : 'background:#fbbf24; color:#0f172a;'}"
-                type="button"
-              >
-                <span
-                  class="w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-300' : 'bg-amber-950'}"
-                  style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${isOnline ? '#6ee7b7' : '#451a03'};"
-                ></span>
-                <span>${isOnline ? 'Tersinkron' : 'Mode Lokal'}</span>
-                ${!isOnline && offlineQueue.length > 0 ? `
-                  <span class="ml-1 px-1 bg-amber-900 text-amber-200 text-[10px] rounded">
-                    ${offlineQueue.length}
-                  </span>
-                ` : ''}
               </button>
-              ${isFullscreenMode ? `
+
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${!isFieldSalesRole ? `
+                  <select
+                    id="pwa-rep-select"
+                    aria-label="Pilih akun sales"
+                    class="text-[11px] font-semibold cursor-pointer rounded-md border-0 px-1.5 py-1"
+                    style="background:rgba(255,255,255,0.16); color:#fff; max-width:110px;"
+                  >
+                    ${salesTeam.map(function (s) {
+                      return `<option value="${s.name}" style="color:#0f172a;" ${s.name === currentRep ? 'selected' : ''}>${s.name.split(' ')[0]}</option>`;
+                    }).join('')}
+                  </select>
+                ` : ''}
+
+                <!-- Network Sync Status Indicator Button -->
                 <button
-                  id="btn-pwa-exit-fullscreen"
+                  id="btn-pwa-online-toggle"
+                  title="Status Koneksi & Sinkronisasi Data"
+                  class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors border-0 ${
+                    isOnline
+                      ? 'bg-white/15 text-white hover:bg-white/25'
+                      : 'bg-amber-400 text-slate-950 font-bold'
+                  }"
+                  style="${isOnline ? 'background:rgba(255,255,255,0.18); color:#fff;' : 'background:#fbbf24; color:#0f172a;'}"
                   type="button"
-                  title="Keluar Layar Penuh"
-                  class="flex items-center justify-center p-1.5 rounded-lg cursor-pointer border-0"
-                  style="background:rgba(255,255,255,0.18); color:#fff;"
                 >
-                  <span class="material-symbols-outlined text-[16px]">fullscreen_exit</span>
+                  <span
+                    class="w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-300' : 'bg-amber-950'}"
+                    style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${isOnline ? '#6ee7b7' : '#451a03'};"
+                  ></span>
+                  <span>${isOnline ? 'Tersinkron' : 'Lokal'}</span>
+                  ${!isOnline && offlineQueue.length > 0 ? `
+                    <span class="ml-0.5 px-1 bg-amber-900 text-amber-200 text-[10px] rounded">
+                      ${offlineQueue.length}
+                    </span>
+                  ` : ''}
                 </button>
-              ` : ''}
+                ${isFullscreenMode && isSuperAdminUser ? `
+                  <button
+                    id="btn-pwa-exit-fullscreen"
+                    type="button"
+                    title="Keluar Layar Penuh"
+                    class="flex items-center justify-center p-1.5 rounded-lg cursor-pointer border-0"
+                    style="background:rgba(255,255,255,0.18); color:#fff;"
+                  >
+                    <span class="material-symbols-outlined text-[16px]">fullscreen_exit</span>
+                  </button>
+                ` : ''}
+              </div>
             </div>
 
-            <!-- Daily Target Progress Strip (live dari log kunjungan) -->
-            <div class="pwa-kpi-strip px-4 py-2 flex items-center justify-between gap-2 text-[11px]" style="background:#e6f4f2; color:#004d47; padding:0.45rem 1rem; border-bottom:1px solid #cce7e3;">
-              <span class="flex items-center gap-1 whitespace-nowrap">
-                <span class="material-symbols-outlined text-[14px]" aria-hidden="true">directions_walk</span>
-                <span>Kunjungan: <b>${repPerf.visitsToday}/${repPerf.dailyVisitTarget}</b></span>
-              </span>
-              <span class="whitespace-nowrap">Order: <b>${repPerf.ordersToday}</b></span>
-              <span class="whitespace-nowrap">Omset: <b>${repPerf.revenuePct}%</b></span>
-            </div>
+            ${(state.activePwaTab === 'outlet' || state.activePwaTab === 'order') ? `
+              <!-- Daily Target Progress Strip (live dari log kunjungan) -->
+              <div class="pwa-kpi-strip px-4 py-2 flex items-center justify-between gap-2 text-[11px]" style="background:#e6f4f2; color:#004d47; padding:0.45rem 1rem; border-bottom:1px solid #cce7e3;">
+                <span class="flex items-center gap-1 whitespace-nowrap">
+                  <span class="material-symbols-outlined text-[14px]" aria-hidden="true">directions_walk</span>
+                  <span>Kunjungan: <b>${repPerf.visitsToday}/${repPerf.dailyVisitTarget}</b></span>
+                </span>
+                <span class="whitespace-nowrap">Order: <b>${repPerf.ordersToday}</b></span>
+                <span class="whitespace-nowrap">Omset: <b>${repPerf.revenuePct}%</b></span>
+              </div>
+            ` : ''}
 
-            <!-- Single Offline & Sync Progress Banner (Tepat di bawah statistik kunjungan) -->
+            <!-- Single Offline & Sync Progress Banner -->
             ${(!isOnline || offlineQueue.length > 0 || state.syncBannerMessage) ? `
               <div id="pwa-sync-banner" class="px-3.5 py-2.5 text-xs" style="${
                 state.syncBannerPhase === 'success'
@@ -300,29 +314,13 @@
               </div>
             ` : ''}
 
-            <!-- 2-Tab Navigation: Outlet | Order -->
-            <div class="grid grid-cols-2 border-b border-slate-200 bg-white text-xs font-bold" style="display:grid; grid-template-columns:1fr 1fr; border-bottom:1px solid #e2e8f0; background:#fff;">
-              <button
-                type="button"
-                id="btn-pwa-tab-outlet"
-                class="py-2.5 text-center cursor-pointer border-0 transition-colors ${state.activePwaTab === 'outlet' ? 'text-[#005c55] border-b-2 border-[#005c55] bg-teal-50/40' : 'text-slate-500 bg-white'}"
-                style="padding:0.65rem; border:0; border-bottom:${state.activePwaTab === 'outlet' ? '2px solid #005c55' : '2px solid transparent'}; color:${state.activePwaTab === 'outlet' ? '#005c55' : '#64748b'}; background:${state.activePwaTab === 'outlet' ? '#f0fdfa' : '#fff'};"
-              >
-                Outlet &amp; Lokasi
-              </button>
-              <button
-                type="button"
-                id="btn-pwa-tab-order"
-                class="py-2.5 text-center cursor-pointer border-0 transition-colors ${state.activePwaTab === 'order' ? 'text-[#005c55] border-b-2 border-[#005c55] bg-teal-50/40' : 'text-slate-500 bg-white'}"
-                style="padding:0.65rem; border:0; border-bottom:${state.activePwaTab === 'order' ? '2px solid #005c55' : '2px solid transparent'}; color:${state.activePwaTab === 'order' ? '#005c55' : '#64748b'}; background:${state.activePwaTab === 'order' ? '#f0fdfa' : '#fff'};"
-              >
-                Order (${totalQuantity})
-              </button>
-            </div>
-
             <!-- Main App Body -->
-            <div class="pwa-app-body flex-1 p-3.5 space-y-3 pb-24" style="padding: 0.875rem; padding-bottom: 6rem;">
-              ${state.activePwaTab === 'outlet' ? `
+            <div class="pwa-app-body flex-1 p-3.5 space-y-3" style="flex:1 1 auto; padding:0.875rem;">
+              ${state.activePwaTab === 'mitra' ? `
+                <div id="pwa-mitra-mount"></div>
+              ` : state.activePwaTab === 'akun' ? `
+                <div id="pwa-akun-mount"></div>
+              ` : state.activePwaTab === 'outlet' ? `
               <!-- Tab 1: Outdoor GPS Check-In & Outlet Card -->
               <div class="bg-slate-50 p-3 rounded-xl border border-slate-200/80 space-y-2.5 mb-3" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:0.75rem;">
                 <div class="flex items-center justify-between mb-2">
@@ -836,30 +834,54 @@
               `}
             </div>
 
-            <!-- Sticky Bottom Action Bar - Mobile Friendly -->
-            <div class="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-200 px-3.5 py-2.5 shadow-lg flex items-center justify-between gap-3 z-20" style="position:absolute; bottom:0; left:0; right:0; background:#fff; border-top:1px solid #e2e8f0; padding:0.65rem 0.85rem; z-index:20;">
-              <div>
-                <span class="text-[10px] text-slate-500 uppercase tracking-wider block font-medium">
-                  Total ${totalQuantity} Item
-                </span>
-                <span class="font-bold text-sm text-[#005c55]" style="color:${overCredit ? '#be123c' : '#005c55'};">
-                  ${window.ArbaUtils.formatRupiah(totalAmount)}
-                </span>
-                ${overCredit ? `
-                  <span class="text-[10px] font-semibold block" style="color:#be123c;">Melebihi sisa plafon</span>
-                ` : ''}
-              </div>
+            <!-- Sticky Bottom Dock: Order Checkout (Order Tab Only) + Persistent 4-Tab Mobile Navbar -->
+            <div class="pwa-bottom-dock">
+              ${state.activePwaTab === 'order' ? `
+                <div class="bg-white px-3.5 py-2.5 flex items-center justify-between gap-3" style="border-bottom:1px solid #f1f5f9;">
+                  <div>
+                    <span class="text-[10px] text-slate-500 uppercase tracking-wider block font-medium">
+                      Total ${totalQuantity} Item
+                    </span>
+                    <span class="font-bold text-sm text-[#005c55]" style="color:${overCredit ? '#be123c' : '#005c55'};">
+                      ${window.ArbaUtils.formatRupiah(totalAmount)}
+                    </span>
+                    ${overCredit ? `
+                      <span class="text-[10px] font-semibold block" style="color:#be123c;">Melebihi sisa plafon</span>
+                    ` : ''}
+                  </div>
 
-              <button
-                id="btn-pwa-checkout"
-                ${state.isSubmitting || totalQuantity === 0 ? 'disabled' : ''}
-                class="flex-1 py-3 px-4 rounded-xl bg-[#005c55] hover:bg-teal-800 text-white font-bold text-xs shadow-md active:scale-95 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5 transition-colors border-0"
-                style="background:#005c55; color:#fff; border-radius:12px; padding:0.75rem 1rem; cursor:pointer;"
-                type="button"
-              >
-                <span class="material-symbols-outlined text-[16px]">send</span>
-                <span>${state.isSubmitting ? 'Mengirim...' : 'Simpan Tagihan &amp; Ganti Nota Baru'}</span>
-              </button>
+                  <button
+                    id="btn-pwa-checkout"
+                    ${state.isSubmitting || totalQuantity === 0 ? 'disabled' : ''}
+                    class="flex-1 py-2.5 px-4 rounded-xl bg-[#005c55] hover:bg-teal-800 text-white font-bold text-xs shadow-md active:scale-95 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5 transition-colors border-0"
+                    style="background:#005c55; color:#fff; border-radius:12px; padding:0.7rem 1rem; cursor:pointer;"
+                    type="button"
+                  >
+                    <span class="material-symbols-outlined text-[16px]">send</span>
+                    <span>${state.isSubmitting ? 'Mengirim...' : 'Simpan Tagihan &amp; Nota Baru'}</span>
+                  </button>
+                </div>
+              ` : ''}
+
+              <nav class="pwa-bottom-nav" aria-label="Navigasi Aplikasi Sales">
+                <button type="button" id="btn-pwa-nav-outlet" class="pwa-nav-item ${state.activePwaTab === 'outlet' ? 'active' : ''}" aria-current="${state.activePwaTab === 'outlet' ? 'page' : 'false'}">
+                  <span class="material-symbols-outlined" aria-hidden="true">where_to_vote</span>
+                  <span>Kunjungan</span>
+                </button>
+                <button type="button" id="btn-pwa-nav-order" class="pwa-nav-item ${state.activePwaTab === 'order' ? 'active' : ''}" aria-current="${state.activePwaTab === 'order' ? 'page' : 'false'}">
+                  <span class="material-symbols-outlined" aria-hidden="true">shopping_cart</span>
+                  ${totalQuantity > 0 ? `<span class="pwa-nav-badge">${totalQuantity}</span>` : ''}
+                  <span>Order</span>
+                </button>
+                <button type="button" id="btn-pwa-nav-mitra" class="pwa-nav-item ${state.activePwaTab === 'mitra' ? 'active' : ''}" aria-current="${state.activePwaTab === 'mitra' ? 'page' : 'false'}">
+                  <span class="material-symbols-outlined" aria-hidden="true">store</span>
+                  <span>Mitra</span>
+                </button>
+                <button type="button" id="btn-pwa-nav-akun" class="pwa-nav-item ${state.activePwaTab === 'akun' ? 'active' : ''}" aria-current="${state.activePwaTab === 'akun' ? 'page' : 'false'}">
+                  <span class="material-symbols-outlined" aria-hidden="true">person</span>
+                  <span>Akun</span>
+                </button>
+              </nav>
             </div>
           </div>
         </div>
@@ -867,6 +889,37 @@
     `;
 
     container.innerHTML = html;
+
+    // Mount Mitra or Akun sub-views cleanly when active
+    if (state.activePwaTab === 'mitra' && window.ArbaViews.b2bCrmMobile) {
+      var mitraMount = container.querySelector('#pwa-mitra-mount');
+      if (mitraMount) {
+        window.ArbaViews.b2bCrmMobile.renderMobileMitraTab(mitraMount, {
+          currentRep: currentRep,
+          onSelectOutletForVisit: function (code) {
+            state.selectedOutletCode = code;
+            state.showEdDetails = false;
+            state.showRestockDetails = false;
+            state.activePwaTab = 'outlet';
+            if (window.ArbaViews.b2bCrmMobile.resetDetail) {
+              window.ArbaViews.b2bCrmMobile.resetDetail();
+            }
+            var matchO = outlets.find(function (o) { return o.code === code || o.id === code; });
+            if (matchO && window.ArbaStore && window.ArbaStore.setSelectedOutletId) {
+              window.ArbaStore.setSelectedOutletId(matchO.id);
+            } else {
+              renderFieldSalesPwa(container);
+            }
+          }
+        });
+      }
+    } else if (state.activePwaTab === 'akun' && window.ArbaViews.renderMobileAccountTab) {
+      var akunMount = container.querySelector('#pwa-akun-mount');
+      if (akunMount) {
+        window.ArbaViews.renderMobileAccountTab(akunMount);
+      }
+    }
+
     bindEvents(container, currentOutlet, products, totalAmount, {
       overCredit: overCredit,
       isCheckedInHere: isCheckedInHere,
@@ -924,21 +977,34 @@
       } catch (err) {}
     }
 
-    // 2-Tab switcher (Outlet | Order)
-    var btnTabOutlet = container.querySelector('#btn-pwa-tab-outlet');
-    if (btnTabOutlet) {
-      btnTabOutlet.addEventListener('click', function () {
-        state.activePwaTab = 'outlet';
+    // Top Profile tap -> jump to Akun tab
+    var btnTopProfile = container.querySelector('#btn-pwa-top-profile');
+    if (btnTopProfile) {
+      btnTopProfile.addEventListener('click', function () {
+        state.activePwaTab = 'akun';
         renderFieldSalesPwa(container);
       });
     }
-    var btnTabOrder = container.querySelector('#btn-pwa-tab-order');
-    if (btnTabOrder) {
-      btnTabOrder.addEventListener('click', function () {
-        state.activePwaTab = 'order';
-        renderFieldSalesPwa(container);
-      });
-    }
+
+    // 4-Tab Mobile Bottom Navbar (Kunjungan | Order | Mitra | Akun)
+    var navMap = [
+      { id: '#btn-pwa-nav-outlet', tab: 'outlet' },
+      { id: '#btn-pwa-nav-order', tab: 'order' },
+      { id: '#btn-pwa-nav-mitra', tab: 'mitra' },
+      { id: '#btn-pwa-nav-akun', tab: 'akun' }
+    ];
+    navMap.forEach(function (item) {
+      var btn = container.querySelector(item.id);
+      if (btn) {
+        btn.addEventListener('click', function () {
+          if (item.tab === 'mitra' && state.activePwaTab === 'mitra' && window.ArbaViews.b2bCrmMobile && window.ArbaViews.b2bCrmMobile.resetDetail) {
+            window.ArbaViews.b2bCrmMobile.resetDetail();
+          }
+          state.activePwaTab = item.tab;
+          renderFieldSalesPwa(container);
+        });
+      }
+    });
 
     // Sales rep account switch
     var repSelect = container.querySelector('#pwa-rep-select');
@@ -2063,4 +2129,12 @@
   }
 
   window.ArbaViews.renderFieldSalesPwa = renderFieldSalesPwa;
+  window.ArbaViews.setFieldSalesTab = function (tab) {
+    if (['outlet', 'order', 'mitra', 'akun'].indexOf(tab) !== -1) {
+      state.activePwaTab = tab;
+      if (tab === 'mitra' && window.ArbaViews.b2bCrmMobile && window.ArbaViews.b2bCrmMobile.resetDetail) {
+        window.ArbaViews.b2bCrmMobile.resetDetail();
+      }
+    }
+  };
 })();

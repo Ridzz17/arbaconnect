@@ -1860,5 +1860,502 @@
     }, 30);
   }
 
+  // ===========================================================================
+  // MOBILE MITRA TAB (Dipakai oleh Field Sales Unified PWA Shell)
+  // ===========================================================================
+  var mobileState = {
+    detailOutletId: null,
+    onlyMyRoute: false,
+    showAgingList: false,
+    page: 1,
+    pageSize: 8
+  };
+
+  function renderMobileMitraTab(container, opts) {
+    opts = opts || {};
+    var appState = window.ArbaStore.getState();
+    var outlets = appState.outlets || [];
+    var currentRep = opts.currentRep || appState.currentSalesRep ||
+      (appState.currentUser && (appState.currentUser.salesRepName || appState.currentUser.name)) || '';
+
+    var detailOutlet = mobileState.detailOutletId
+      ? outlets.find(function (o) { return o.id === mobileState.detailOutletId || o.code === mobileState.detailOutletId; })
+      : null;
+
+    if (detailOutlet) {
+      renderMobileMitraDetail(container, detailOutlet, opts);
+      return;
+    }
+
+    var filtered = outlets.filter(function (outlet) {
+      var q = state.searchQuery.toLowerCase();
+      var matchesSearch = !q ||
+        outlet.name.toLowerCase().indexOf(q) !== -1 ||
+        outlet.code.toLowerCase().indexOf(q) !== -1 ||
+        outlet.picName.toLowerCase().indexOf(q) !== -1 ||
+        outlet.address.toLowerCase().indexOf(q) !== -1;
+      var matchesRegion = state.selectedRegion === 'ALL' || outlet.city === state.selectedRegion;
+      var matchesCredit = state.selectedCredit === 'ALL' || outlet.creditStatus === state.selectedCredit;
+      var matchesRep = !mobileState.onlyMyRoute || !currentRep ||
+        outlet.salesRep.toLowerCase().indexOf(currentRep.split(' ')[0].toLowerCase()) !== -1;
+      return matchesSearch && matchesRegion && matchesCredit && matchesRep;
+    });
+
+    var totalPages = Math.max(1, Math.ceil(filtered.length / mobileState.pageSize));
+    if (mobileState.page > totalPages) mobileState.page = totalPages;
+    var paged = filtered.slice((mobileState.page - 1) * mobileState.pageSize, mobileState.page * mobileState.pageSize);
+    var rebalanceCount = window.ArbaStore.getConsignmentRebalanceRecommendations
+      ? (window.ArbaStore.getConsignmentRebalanceRecommendations() || []).length
+      : 0;
+    var aging = window.ArbaStore.getArAgingReport ? window.ArbaStore.getArAgingReport() : null;
+
+    var html = `
+      <div class="space-y-3">
+        <!-- Header & Primary Actions -->
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">Mitra Outlet (${filtered.length})</h2>
+            <span class="text-[11px] text-slate-500">Tap outlet untuk detail &amp; aksi</span>
+          </div>
+          <button
+            type="button"
+            id="btn-pwa-crm-new-outlet"
+            class="px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer border-0 flex items-center gap-1"
+            style="background:#005c55; color:#fff;"
+          >
+            <span class="material-symbols-outlined text-[15px]">add_business</span>
+            <span>+ Outlet</span>
+          </button>
+        </div>
+
+        <!-- Secondary Tool Row (Rute, Realokasi, Ekspor CSV) -->
+        <div class="grid grid-cols-3 gap-1.5" style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:0.375rem;">
+          <button
+            type="button"
+            id="btn-pwa-crm-route"
+            class="py-1.5 px-2 rounded-lg text-[11px] font-semibold cursor-pointer flex items-center justify-center gap-1"
+            style="background:#fff; color:#334155; border:1px solid #e2e8f0;"
+          >
+            <span class="material-symbols-outlined text-[14px]" style="color:#059669;">route</span>
+            <span>Rute</span>
+          </button>
+          <button
+            type="button"
+            id="btn-pwa-crm-rebalance"
+            class="py-1.5 px-2 rounded-lg text-[11px] font-semibold cursor-pointer flex items-center justify-center gap-1"
+            style="background:#fff; color:#334155; border:1px solid #e2e8f0;"
+          >
+            <span class="material-symbols-outlined text-[14px]" style="color:#d97706;">swap_driving_apps_wheel</span>
+            <span>Realokasi</span>
+            ${rebalanceCount > 0 ? `<span class="px-1 rounded-full text-[9px] font-bold" style="background:#005c55; color:#fff;">${rebalanceCount}</span>` : ''}
+          </button>
+          <button
+            type="button"
+            id="btn-pwa-crm-export"
+            class="py-1.5 px-2 rounded-lg text-[11px] font-semibold cursor-pointer flex items-center justify-center gap-1"
+            style="background:#fff; color:#334155; border:1px solid #e2e8f0;"
+          >
+            <span class="material-symbols-outlined text-[14px]" style="color:#475569;">file_download</span>
+            <span>CSV</span>
+          </button>
+        </div>
+
+        <!-- Compact AR Aging Summary Strip -->
+        ${(aging && aging.rows && aging.rows.length > 0) ? `
+          <div class="rounded-xl overflow-hidden" style="border:1px solid #fde68a; background:#fffbeb;">
+            <button
+              type="button"
+              id="btn-pwa-crm-toggle-aging"
+              class="w-full px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-semibold cursor-pointer border-0 bg-transparent"
+              style="width:100%; color:#92400e; text-align:left;"
+            >
+              <span class="truncate">Piutang Berjalan: <b class="font-mono">${window.ArbaUtils.formatRupiah(aging.totalReceivables)}</b> (${aging.overdueOutletsCount} overdue)</span>
+              <span class="material-symbols-outlined text-[16px] shrink-0">${mobileState.showAgingList ? 'expand_less' : 'expand_more'}</span>
+            </button>
+            ${mobileState.showAgingList ? `
+              <div class="px-2.5 pb-2.5 space-y-1.5" style="border-top:1px solid #fde68a; background:#fff;">
+                ${aging.rows.slice(0, 5).map(function (row) {
+                  var cleanWa = String(row.picPhone || '').replace(/\D/g, '').replace(/^0/, '62');
+                  var waMsg = encodeURIComponent('Assalamu\'alaikum ' + (row.picName || 'Bapak/Ibu') + ', kami dari CV Arba\'in Solo Raya menginformasikan saldo piutang ' + row.outletName + ' sebesar ' + window.ArbaUtils.formatRupiah(row.balance) + ' (' + row.terms + ', umur ' + row.ageDays + ' hari).');
+                  return `
+                    <div class="pt-2 flex items-center justify-between gap-2 text-[11px]">
+                      <div class="min-w-0">
+                        <div class="font-bold text-slate-900 truncate">${window.ArbaUtils.escapeHtml(row.outletName)}</div>
+                        <div class="text-[10px] text-slate-500 font-mono">${window.ArbaUtils.formatRupiah(row.balance)} · ${row.ageDays} hr</div>
+                      </div>
+                      <div class="flex items-center gap-1 shrink-0">
+                        <a href="https://wa.me/${cleanWa}?text=${waMsg}" target="_blank" rel="noreferrer" class="px-2 py-1 rounded text-[10px] font-bold no-underline" style="background:#059669; color:#fff;">WA</a>
+                        <button type="button" class="btn-pwa-crm-open-detail px-2 py-1 rounded text-[10px] font-semibold cursor-pointer border-0" style="background:#f1f5f9; color:#0f172a;" data-outlet-id="${window.ArbaUtils.escapeHtml(row.outletId)}">Detail</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
+
+        <!-- Search & Filters -->
+        <div class="space-y-1.5">
+          <div class="relative" style="position:relative;">
+            <span class="material-symbols-outlined absolute left-2.5 top-2 text-[16px] pointer-events-none" style="position:absolute; left:0.6rem; top:0.5rem; color:#64748b;" aria-hidden="true">search</span>
+            <input
+              id="pwa-crm-search"
+              type="text"
+              value="${window.ArbaUtils.escapeHtml(state.searchQuery)}"
+              placeholder="Cari apotek, kode, PIC..."
+              class="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs text-slate-900 border-0"
+              style="background:#f1f5f9; padding-left:2rem; width:100%; border-radius:8px;"
+            />
+          </div>
+          <div class="grid grid-cols-3 gap-1.5" style="display:grid; grid-template-columns:1fr 1fr auto; gap:0.35rem;">
+            <select id="pwa-crm-region" aria-label="Filter kota" class="px-2 py-1.5 rounded-lg text-[11px] font-medium bg-slate-100 text-slate-800 border-0" style="background:#f1f5f9;">
+              <option value="ALL" ${state.selectedRegion === 'ALL' ? 'selected' : ''}>Semua Kota</option>
+              <option value="Solo" ${state.selectedRegion === 'Solo' ? 'selected' : ''}>Solo</option>
+              <option value="Sukoharjo" ${state.selectedRegion === 'Sukoharjo' ? 'selected' : ''}>Sukoharjo</option>
+              <option value="Karanganyar" ${state.selectedRegion === 'Karanganyar' ? 'selected' : ''}>Karanganyar</option>
+              <option value="Klaten" ${state.selectedRegion === 'Klaten' ? 'selected' : ''}>Klaten</option>
+              <option value="Boyolali" ${state.selectedRegion === 'Boyolali' ? 'selected' : ''}>Boyolali</option>
+              <option value="Sragen" ${state.selectedRegion === 'Sragen' ? 'selected' : ''}>Sragen</option>
+            </select>
+            <select id="pwa-crm-credit" aria-label="Filter status kredit" class="px-2 py-1.5 rounded-lg text-[11px] font-medium bg-slate-100 text-slate-800 border-0" style="background:#f1f5f9;">
+              <option value="ALL" ${state.selectedCredit === 'ALL' ? 'selected' : ''}>Semua Kredit</option>
+              <option value="Lancar" ${state.selectedCredit === 'Lancar' ? 'selected' : ''}>Lancar</option>
+              <option value="Perhatian" ${state.selectedCredit === 'Perhatian' ? 'selected' : ''}>Perhatian</option>
+              <option value="Overdue" ${state.selectedCredit === 'Overdue' ? 'selected' : ''}>Overdue</option>
+            </select>
+            <button
+              type="button"
+              id="btn-pwa-crm-my-route"
+              class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer border-0 whitespace-nowrap"
+              style="${mobileState.onlyMyRoute ? 'background:#005c55; color:#fff;' : 'background:#f1f5f9; color:#475569;'}"
+            >
+              Rute Saya
+            </button>
+          </div>
+        </div>
+
+        <!-- Outlet Card List -->
+        <div class="space-y-2">
+          ${paged.length === 0 ? `
+            <div class="p-6 text-center rounded-xl text-xs text-slate-500" style="border:1px dashed #cbd5e1; background:#f8fafc;">
+              Tidak ada mitra outlet yang cocok dengan filter ini.
+            </div>
+          ` : paged.map(function (outlet) {
+            var pRemaining = outlet.creditLimit ? Math.round((outlet.creditRemaining / outlet.creditLimit) * 100) : 100;
+            var statusStyle = outlet.creditStatus === 'Overdue'
+              ? 'background:#ffe4e6; color:#9f1239;'
+              : outlet.creditStatus === 'Perhatian'
+              ? 'background:#fef3c7; color:#92400e;'
+              : 'background:#dcfce7; color:#166534;';
+            return `
+              <div
+                class="btn-pwa-crm-open-detail p-3 rounded-xl cursor-pointer transition-colors"
+                data-outlet-id="${window.ArbaUtils.escapeHtml(outlet.id)}"
+                style="background:#fff; border:1px solid #e2e8f0; border-radius:12px;"
+              >
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                      <span class="font-mono text-[10px] font-bold" style="color:#005c55;">${window.ArbaUtils.escapeHtml(outlet.code)}</span>
+                      <span class="text-[10px] text-slate-500">· ${window.ArbaUtils.escapeHtml(outlet.cityName)}</span>
+                    </div>
+                    <div class="font-bold text-xs text-slate-900 truncate mt-0.5">${window.ArbaUtils.escapeHtml(outlet.name)}</div>
+                    <div class="text-[11px] text-slate-500 truncate">${window.ArbaUtils.escapeHtml(outlet.picName)} · ${window.ArbaUtils.escapeHtml(outlet.terms)}</div>
+                  </div>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0" style="${statusStyle}">${window.ArbaUtils.escapeHtml(outlet.creditStatus)}</span>
+                </div>
+                <div class="mt-2 pt-2 flex items-center justify-between gap-2 text-[10px] text-slate-600" style="border-top:1px solid #f1f5f9;">
+                  <span>Sisa plafon: <b class="font-mono text-slate-900">${window.ArbaUtils.formatRupiah(outlet.creditRemaining)}</b> (${pRemaining}%)</span>
+                  <span>Titipan: <b class="font-mono text-slate-900">${outlet.consignmentTotalUnits || 0}</b></span>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <!-- Pagination -->
+        ${totalPages > 1 ? `
+          <div class="flex items-center justify-between pt-1 text-[11px] text-slate-600">
+            <span>Hal ${mobileState.page}/${totalPages}</span>
+            <div class="flex items-center gap-1.5">
+              <button type="button" id="btn-pwa-crm-prev" ${mobileState.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold border-0 cursor-pointer disabled:opacity-40">Sebelumnya</button>
+              <button type="button" id="btn-pwa-crm-next" ${mobileState.page >= totalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold border-0 cursor-pointer disabled:opacity-40">Berikutnya</button>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+
+    container.innerHTML = html;
+
+    // Bind Directory Events
+    var btnNew = container.querySelector('#btn-pwa-crm-new-outlet');
+    if (btnNew) btnNew.onclick = function () { openNewOutletModal(); };
+
+    var btnRoute = container.querySelector('#btn-pwa-crm-route');
+    if (btnRoute && window.ArbaAdvanced) {
+      btnRoute.onclick = function () {
+        window.ArbaAdvanced.openTspRouteOptimizerModal(currentRep, function (selectedCode) {
+          if (opts.onSelectOutletForVisit) opts.onSelectOutletForVisit(selectedCode);
+        });
+      };
+    }
+
+    var btnRebal = container.querySelector('#btn-pwa-crm-rebalance');
+    if (btnRebal && window.ArbaAdvanced) {
+      btnRebal.onclick = function () { window.ArbaAdvanced.openConsignmentRebalancerModal(); };
+    }
+
+    var btnExp = container.querySelector('#btn-pwa-crm-export');
+    if (btnExp) {
+      btnExp.onclick = function () {
+        window.ArbaUtils.exportCrmToCsv(outlets);
+        window.ArbaApp.showToast('Berhasil mengunduh data ' + outlets.length + ' mitra (.CSV)', 'file_download');
+      };
+    }
+
+    var btnAging = container.querySelector('#btn-pwa-crm-toggle-aging');
+    if (btnAging) {
+      btnAging.onclick = function () {
+        mobileState.showAgingList = !mobileState.showAgingList;
+        renderMobileMitraTab(container, opts);
+      };
+    }
+
+    var searchEl = container.querySelector('#pwa-crm-search');
+    if (searchEl) {
+      searchEl.oninput = function (e) {
+        state.searchQuery = e.target.value;
+        mobileState.page = 1;
+        renderMobileMitraTab(container, opts);
+        var now = container.querySelector('#pwa-crm-search');
+        if (now) { now.focus(); now.setSelectionRange(now.value.length, now.value.length); }
+      };
+    }
+
+    var regEl = container.querySelector('#pwa-crm-region');
+    if (regEl) {
+      regEl.onchange = function (e) {
+        state.selectedRegion = e.target.value;
+        mobileState.page = 1;
+        renderMobileMitraTab(container, opts);
+      };
+    }
+
+    var credEl = container.querySelector('#pwa-crm-credit');
+    if (credEl) {
+      credEl.onchange = function (e) {
+        state.selectedCredit = e.target.value;
+        mobileState.page = 1;
+        renderMobileMitraTab(container, opts);
+      };
+    }
+
+    var myRouteEl = container.querySelector('#btn-pwa-crm-my-route');
+    if (myRouteEl) {
+      myRouteEl.onclick = function () {
+        mobileState.onlyMyRoute = !mobileState.onlyMyRoute;
+        mobileState.page = 1;
+        renderMobileMitraTab(container, opts);
+      };
+    }
+
+    container.querySelectorAll('.btn-pwa-crm-open-detail').forEach(function (el) {
+      el.onclick = function () {
+        mobileState.detailOutletId = el.getAttribute('data-outlet-id');
+        renderMobileMitraTab(container, opts);
+      };
+    });
+
+    var prevEl = container.querySelector('#btn-pwa-crm-prev');
+    if (prevEl) prevEl.onclick = function () { if (mobileState.page > 1) { mobileState.page--; renderMobileMitraTab(container, opts); } };
+    var nextEl = container.querySelector('#btn-pwa-crm-next');
+    if (nextEl) nextEl.onclick = function () { if (mobileState.page < totalPages) { mobileState.page++; renderMobileMitraTab(container, opts); } };
+  }
+
+  function renderMobileMitraDetail(container, outlet, opts) {
+    var coords = window.ArbaStore.getOutletCoordinates
+      ? window.ArbaStore.getOutletCoordinates(outlet)
+      : { lat: outlet.lat || -7.5682, lng: outlet.lng || 110.8091 };
+    var hq = window.ArbaStore.warehouseHq || { lat: -7.5561, lng: 110.7422 };
+    var gmapsDirUrl = 'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent(hq.lat + ',' + hq.lng) + '&destination=' + encodeURIComponent(coords.lat + ',' + coords.lng) + '&travelmode=driving';
+    var creditPct = outlet.creditLimit ? Math.round((outlet.creditUsed / outlet.creditLimit) * 100) : 0;
+
+    var html = `
+      <div class="space-y-3">
+        <!-- Back Bar -->
+        <div class="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            id="btn-pwa-crm-back"
+            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer border-0"
+            style="background:#f1f5f9; color:#0f172a;"
+          >
+            <span class="material-symbols-outlined text-[16px]">arrow_back</span>
+            <span>Daftar Mitra</span>
+          </button>
+          <span class="font-mono text-[11px] font-bold px-2 py-0.5 rounded" style="background:#005c55; color:#fff;">${window.ArbaUtils.escapeHtml(outlet.code)}</span>
+        </div>
+
+        <!-- Outlet Identity & Primary CTA -->
+        <div class="p-3 rounded-xl space-y-2" style="background:#f8fafc; border:1px solid #e2e8f0;">
+          <div>
+            <h3 class="text-sm font-bold text-slate-900">${window.ArbaUtils.escapeHtml(outlet.name)}</h3>
+            <div class="text-[11px] text-slate-600">${window.ArbaUtils.escapeHtml(outlet.address)}, ${window.ArbaUtils.escapeHtml(outlet.cityName)}</div>
+          </div>
+          <button
+            type="button"
+            id="btn-pwa-crm-start-visit"
+            class="w-full py-2.5 px-3 rounded-xl text-xs font-bold cursor-pointer border-0 flex items-center justify-center gap-1.5"
+            style="background:#005c55; color:#fff; width:100%;"
+          >
+            <span class="material-symbols-outlined text-[16px]">point_of_sale</span>
+            <span>Pilih untuk Kunjungan &amp; Order</span>
+          </button>
+        </div>
+
+        <!-- Location Mini-Map -->
+        <div class="rounded-xl overflow-hidden" style="border:1px solid #e2e8f0; background:#fff;">
+          <div class="px-3 py-1.5 flex items-center justify-between text-[11px] bg-slate-100" style="border-bottom:1px solid #e2e8f0;">
+            <span class="font-bold text-slate-700">Peta Rute dari Gudang</span>
+            <a href="${gmapsDirUrl}" target="_blank" rel="noreferrer" class="font-bold no-underline flex items-center gap-0.5" style="color:#005c55;">
+              <span class="material-symbols-outlined text-[14px]">directions</span>
+              <span>Google Maps</span>
+            </a>
+          </div>
+          <div id="pwa-crm-detail-map" data-lat="${coords.lat}" data-lng="${coords.lng}" data-name="${window.ArbaUtils.escapeHtml(outlet.name)}" style="width:100%; height:140px; z-index:1; background:#e2e8f0;"></div>
+        </div>
+
+        <!-- Credit & YTD Summary -->
+        <div class="p-3 rounded-xl space-y-1.5 text-xs" style="background:#fff; border:1px solid #e2e8f0;">
+          <div class="flex justify-between"><span class="text-slate-500">Omset YTD 2026</span><b class="font-mono text-slate-900">${window.ArbaUtils.formatRupiah(outlet.ytdTotal)}</b></div>
+          <div class="flex justify-between"><span class="text-slate-500">Plafon Kredit</span><b class="font-mono text-slate-900">${window.ArbaUtils.formatRupiah(outlet.creditLimit)}</b></div>
+          <div class="flex justify-between"><span class="text-slate-500">Pemakaian Berjalan</span><b class="font-mono" style="color:#b45309;">${window.ArbaUtils.formatRupiah(outlet.creditUsed)}</b></div>
+          <div class="flex justify-between"><span class="text-slate-500">Sisa Plafon</span><b class="font-mono" style="color:#15803d;">${window.ArbaUtils.formatRupiah(outlet.creditRemaining)}</b></div>
+          <div class="w-full h-2 rounded-full overflow-hidden" style="background:#e2e8f0; height:6px;">
+            <div style="height:100%; width:${Math.min(100, creditPct)}%; background:#005c55;"></div>
+          </div>
+          ${outlet.creditUsed > 0 ? `
+            <button type="button" id="btn-pwa-crm-detail-collect" class="w-full mt-1 py-2 rounded-lg text-[11px] font-bold cursor-pointer flex items-center justify-center gap-1" style="background:#fef3c7; color:#92400e; border:1px solid #fde68a; width:100%;">
+              <span class="material-symbols-outlined text-[15px]">payments</span>
+              <span>Catat Pelunasan (${window.ArbaUtils.formatRupiah(outlet.creditUsed)})</span>
+            </button>
+          ` : ''}
+        </div>
+
+        <!-- PIC & Legalitas CDOB -->
+        <div class="p-3 rounded-xl space-y-1.5 text-[11px]" style="background:#fff; border:1px solid #e2e8f0;">
+          <div class="font-bold text-slate-900">${window.ArbaUtils.escapeHtml(outlet.picName)} <span class="font-normal text-slate-500">(${window.ArbaUtils.escapeHtml(outlet.picRole)})</span></div>
+          <div class="text-slate-600">Sales Dedikasi: <b>${window.ArbaUtils.escapeHtml(outlet.salesRep)}</b> (${window.ArbaUtils.escapeHtml(outlet.salesArea)})</div>
+          ${outlet.noSia ? `
+            <div class="pt-1.5 space-y-1" style="border-top:1px solid #f1f5f9;">
+              <div class="flex justify-between"><span class="text-slate-500">No. SIA / NIB</span><span class="font-mono font-semibold">${window.ArbaUtils.escapeHtml(outlet.noSia)}</span></div>
+              <div class="flex justify-between"><span class="text-slate-500">No. SIPA APA</span><span class="font-mono font-semibold" style="color:#005c55;">${window.ArbaUtils.escapeHtml(outlet.noSipa || '-')}</span></div>
+              <div class="flex justify-between"><span class="text-slate-500">Legalitas CDOB</span><span class="font-bold">${window.ArbaUtils.escapeHtml(outlet.sipaStatus || 'Aktif')} (${window.ArbaUtils.escapeHtml(outlet.sipaExpiry || '-')})</span></div>
+            </div>
+          ` : ''}
+        </div>
+
+        <!-- Consignment & Visit Notes -->
+        ${(outlet.consignmentItems && outlet.consignmentItems.length > 0) ? `
+          <div class="p-3 rounded-xl space-y-1.5 text-[11px]" style="background:#fff; border:1px solid #e2e8f0;">
+            <div class="font-bold text-slate-900">Inventaris Konsinyasi (${outlet.terms})</div>
+            ${outlet.consignmentItems.map(function (ci) {
+              return `
+                <div class="p-2 rounded-lg" style="background:#f8fafc; border:1px solid #f1f5f9;">
+                  <div class="flex items-center justify-between gap-1 font-semibold text-slate-900">
+                    <span class="truncate">${window.ArbaUtils.escapeHtml(ci.name)}</span>
+                    <span class="text-[10px] ${ci.nearExpiry ? 'text-rose-600' : 'text-slate-500'}">ED ${window.ArbaUtils.escapeHtml(ci.expiry)}</span>
+                  </div>
+                  <div class="text-[10px] text-slate-600 mt-0.5">Kuota: <b>${ci.consignedQty}</b> · Terjual: <b>${ci.soldQty}</b> · Saldo: <b>${ci.remainingQty}</b></div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
+
+        ${outlet.visitNotes ? `
+          <div class="p-3 rounded-xl text-[11px]" style="background:#f8fafc; border:1px solid #e2e8f0;">
+            <div class="flex justify-between font-bold text-slate-800 mb-1">
+              <span>Log Kunjungan Terakhir</span>
+              <span style="color:#005c55;">${window.ArbaUtils.escapeHtml(outlet.lastVisitDate)}</span>
+            </div>
+            <div class="text-slate-600">${window.ArbaUtils.escapeHtml(outlet.visitNotes)}</div>
+          </div>
+        ` : ''}
+
+        <!-- Fast Actions: WA, Jadwal Kunjungan, Riwayat Faktur -->
+        <div class="grid grid-cols-3 gap-1.5" style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:0.375rem;">
+          <button type="button" id="btn-pwa-crm-detail-wa" class="py-2 px-1 rounded-xl text-[11px] font-semibold cursor-pointer flex flex-col items-center gap-1" style="background:#fff; color:#334155; border:1px solid #e2e8f0;">
+            <span class="material-symbols-outlined text-[18px]" style="color:#059669;">chat</span>
+            <span>WhatsApp</span>
+          </button>
+          <button type="button" id="btn-pwa-crm-detail-visit" class="py-2 px-1 rounded-xl text-[11px] font-semibold cursor-pointer flex flex-col items-center gap-1" style="background:#fff; color:#334155; border:1px solid #e2e8f0;">
+            <span class="material-symbols-outlined text-[18px]" style="color:#005c55;">event_available</span>
+            <span>Jadwal</span>
+          </button>
+          <button type="button" id="btn-pwa-crm-detail-history" class="py-2 px-1 rounded-xl text-[11px] font-semibold cursor-pointer flex flex-col items-center gap-1" style="background:#fff; color:#334155; border:1px solid #e2e8f0;">
+            <span class="material-symbols-outlined text-[18px]" style="color:#475569;">receipt_long</span>
+            <span>Faktur</span>
+          </button>
+        </div>
+      </div>
+    `;
+
+    container.innerHTML = html;
+
+    // Bind detail events
+    var btnBack = container.querySelector('#btn-pwa-crm-back');
+    if (btnBack) {
+      btnBack.onclick = function () {
+        mobileState.detailOutletId = null;
+        renderMobileMitraTab(container, opts);
+      };
+    }
+
+    var btnStartVisit = container.querySelector('#btn-pwa-crm-start-visit');
+    if (btnStartVisit) {
+      btnStartVisit.onclick = function () {
+        if (opts.onSelectOutletForVisit) opts.onSelectOutletForVisit(outlet.code);
+      };
+    }
+
+    var btnWa = container.querySelector('#btn-pwa-crm-detail-wa');
+    if (btnWa) btnWa.onclick = function () { openWhatsAppModal(outlet); };
+
+    var btnVisit = container.querySelector('#btn-pwa-crm-detail-visit');
+    if (btnVisit) btnVisit.onclick = function () { openVisitModal(outlet); };
+
+    var btnHist = container.querySelector('#btn-pwa-crm-detail-history');
+    if (btnHist) btnHist.onclick = function () { openHistoryModal(outlet); };
+
+    var btnCol = container.querySelector('#btn-pwa-crm-detail-collect');
+    if (btnCol) btnCol.onclick = function () { openCrmCollectionModal(outlet); };
+
+    // Init Leaflet map for outlet detail
+    var mapEl = container.querySelector('#pwa-crm-detail-map');
+    if (mapEl && typeof window.L !== 'undefined') {
+      try {
+        if (window.__arbaCrmDrawerMap) {
+          try { window.__arbaCrmDrawerMap.remove(); } catch (e) {}
+          window.__arbaCrmDrawerMap = null;
+        }
+        var dMap = window.L.map(mapEl, { center: [coords.lat, coords.lng], zoom: 14, zoomControl: false });
+        window.__arbaCrmDrawerMap = dMap;
+        window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(dMap);
+        window.L.marker([hq.lat, hq.lng]).addTo(dMap).bindPopup('Gudang Kartasura');
+        window.L.marker([coords.lat, coords.lng]).addTo(dMap).bindPopup(window.ArbaUtils.escapeHtml(outlet.name));
+        var line = window.L.polyline([[hq.lat, hq.lng], [coords.lat, coords.lng]], { color: '#005c55', weight: 3 }).addTo(dMap);
+        dMap.fitBounds(line.getBounds().pad(0.2));
+        setTimeout(function () { dMap.invalidateSize(); }, 80);
+      } catch (err) {}
+    }
+  }
+
   window.ArbaViews.renderB2bCrm = renderB2bCrm;
+  window.ArbaViews.b2bCrmMobile = {
+    renderMobileMitraTab: renderMobileMitraTab,
+    resetDetail: function () { mobileState.detailOutletId = null; }
+  };
 })();

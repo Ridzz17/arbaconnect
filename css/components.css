@@ -1133,3 +1133,372 @@ html.dark .arba-info-popover {
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
+/* =========================================================================
+   Progressive Disclosure Primitives: Fold Sections, Segmented Tabs,
+   Action Dropdown Menus, Clickable KPIs, & Inline Expandable Table Rows
+   ========================================================================= */
+
+.kpi-interactive {
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.kpi-interactive:hover {
+  border-color: color-mix(in srgb, var(--color-primary) 50%, var(--color-border-subtle));
+  box-shadow: var(--shadow-sm);
+}
+
+.kpi-interactive:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.kpi-interactive.is-active-filter {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 1px var(--color-primary);
+}
+
+/* Collapsible Domain Section */
+.fold-section {
+  background-color: var(--color-surface-container-lowest);
+  border: 1px solid color-mix(in srgb, var(--color-border-subtle) 75%, transparent);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-xs);
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.fold-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.95rem 1.25rem;
+  background-color: transparent;
+  border: 0;
+  color: var(--color-on-surface);
+  text-align: left;
+  cursor: pointer;
+  font-family: var(--font-body);
+  transition: background-color 0.15s ease;
+}
+
+.fold-header:hover {
+  background-color: var(--color-surface-container-low);
+}
+
+.fold-header:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.fold-header-left {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.fold-title {
+  font-family: var(--font-headline);
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--color-on-surface);
+  letter-spacing: -0.01em;
+}
+
+.fold-header-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.fold-summary-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.fold-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  color: var(--color-on-surface-variant);
+  background-color: var(--color-surface-container-low);
+  transition: transform 0.2s ease, background-color 0.15s ease, color 0.15s ease;
+  flex-shrink: 0;
+}
+
+.fold-section.is-open .fold-chevron {
+  transform: rotate(180deg);
+  color: var(--color-primary);
+}
+
+.fold-body {
+  border-top: 1px solid color-mix(in srgb, var(--color-border-subtle) 65%, transparent);
+  padding: 1.1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.fold-section:not(.is-open) .fold-body {
+  display: none;
+}
+
+/* Segmented Tabs inside Fold Panels */
+.seg-tabs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: var(--radius-lg);
+  background-color: var(--color-surface-container-low);
+  border: 1px solid color-mix(in srgb, var(--color-border-subtle) 65%, transparent);
+}
+
+.seg-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: calc(var(--radius-lg) - 3px);
+  border: 0;
+  background-color: transparent;
+  color: var(--color-on-surface-variant);
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.seg-tab:hover {
+  color: var(--color-on-surface);
+}
+
+.seg-tab.is-active {
+  background-color: var(--color-surface-container-lowest);
+  color: var(--color-primary);
+  font-weight: 700;
+  box-shadow: var(--shadow-xs);
+}
+
+.seg-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.2rem;
+  height: 1.15rem;
+  padding: 0 0.35rem;
+  border-radius: 9999px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  background-color: var(--color-surface-container);
+  color: var(--color-on-surface-variant);
+}
+
+.seg-tab.is-active .seg-tab-count {
+  background-color: color-mix(in srgb, var(--color-primary) 14%, transparent);
+  color: var(--color-primary);
+}
+
+.seg-tab-count.count-danger {
+  background-color: var(--color-status-danger-bg);
+  color: var(--color-status-danger-text);
+}
+
+.seg-tab-count.count-warning {
+  background-color: var(--color-status-warning-bg);
+  color: var(--color-status-warning-text);
+}
+
+/* Action Overflow Dropdown Menu */
+.action-dropdown {
+  position: relative;
+  display: inline-block;
+}
+
+.action-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  min-width: 220px;
+  padding: 0.35rem;
+  border-radius: var(--radius-lg);
+  background-color: var(--color-surface-container-lowest);
+  border: 1px solid var(--color-border-subtle);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.action-dropdown-menu.hidden {
+  display: none !important;
+}
+
+.action-dropdown-group-label {
+  padding: 0.35rem 0.6rem 0.2rem;
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-on-surface-variant);
+}
+
+.action-dropdown-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.48rem 0.65rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-on-surface);
+  font-family: var(--font-body);
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.action-dropdown-item:hover {
+  background-color: var(--color-surface-container-low);
+}
+
+.action-dropdown-item.item-danger {
+  color: var(--color-status-danger-text);
+}
+
+.action-dropdown-item.item-danger:hover {
+  background-color: var(--color-status-danger-bg);
+}
+
+.action-dropdown-divider {
+  height: 1px;
+  margin: 0.25rem 0.35rem;
+  background-color: var(--color-border-subtle);
+}
+
+/* Inline Expandable Table Rows */
+.expandable-row {
+  cursor: pointer;
+}
+
+.expandable-row-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--color-on-surface-variant);
+  transition: transform 0.18s ease, background-color 0.15s ease, color 0.15s ease;
+  flex-shrink: 0;
+}
+
+.expandable-row:hover .expandable-row-chevron {
+  background-color: var(--color-surface-container);
+  color: var(--color-primary);
+}
+
+.expandable-row.is-expanded .expandable-row-chevron {
+  transform: rotate(90deg);
+  color: var(--color-primary);
+}
+
+.expanded-row-detail td {
+  background-color: color-mix(in srgb, var(--color-surface-container-low) 75%, transparent);
+  padding: 0.75rem 1rem !important;
+}
+
+.expanded-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.65rem 1rem;
+  align-items: start;
+}
+
+.expanded-detail-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.expanded-detail-label {
+  font-size: 0.64rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-on-surface-variant);
+}
+
+.expanded-detail-value {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--color-on-surface);
+  word-break: break-word;
+}
+
+/* Foldable SKU Breakdown inside Sales Manifest Card */
+.manifest-fold-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
+  font-family: var(--font-body);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.manifest-fold-trigger:hover {
+  background-color: var(--color-surface-container);
+}
+
+@media (max-width: 639px) {
+  .fold-header {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 0.85rem 1rem;
+  }
+
+  .fold-header-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .fold-body {
+    padding: 0.9rem 1rem;
+  }
+
+  .action-dropdown-menu {
+    right: auto;
+    left: 0;
+  }
+}
+
+
