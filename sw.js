@@ -111,7 +111,7 @@ self.addEventListener('fetch', (event) => {
   // Navigasi halaman HTML -> Network-First (tanpa mengembalikan redirected response agar PWA tidak ERR_FAILED)
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch('/', { cache: 'no-store' }).then((res) => {
+      fetch('./', { cache: 'no-store' }).then((res) => {
         if (!res || !res.ok) {
           throw new Error('HTTP ' + (res && res.status));
         }
