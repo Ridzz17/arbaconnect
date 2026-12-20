@@ -754,6 +754,16 @@ html.dark .app-header {
   text-align: center;
 }
 
+.pwa-kpi-strip .arba-info-btn {
+  width: 16px;
+  height: 16px;
+  color: #0f766e;
+}
+
+.pwa-kpi-strip .arba-info-btn .material-symbols-outlined {
+  font-size: 13px;
+}
+
 /* PWA Install Header Button & Floating Mobile Install Banner */
 .pwa-install-header-btn {
   display: inline-flex;
@@ -1144,18 +1154,7 @@ html.dark .app-header {
   }
 
   .pwa-kpi-strip {
-    display: grid !important;
-    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-    gap: 0.35rem !important;
-    padding: 0.5rem 0.65rem !important;
-    text-align: center;
-  }
-
-  .pwa-kpi-strip > span {
-    justify-content: center;
-    flex-direction: column;
-    gap: 0.1rem;
-    line-height: 1.2;
+    padding: 0.4rem 0.35rem !important;
   }
 
   .app-footer {

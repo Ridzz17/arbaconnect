@@ -39,8 +39,34 @@
     showSlowDetails: false,
     showBagDetails: false,
     showRestockDetails: false,
+    showAllOfflineQueue: false,
     soldAtOutletMap: {}
   };
+
+  function formatQueueItemShort(q) {
+    var p = (q && q.payload) || {};
+    if (q && q.type === 'SUBMIT_ORDER' && p.order) {
+      var ord = p.order;
+      var totalQty = (ord.items || []).reduce(function (s, it) { return s + (Number(it.quantity) || 0); }, 0);
+      return (ord.outletName || 'Outlet') + ' · ' + totalQty + ' unit';
+    }
+    if (q && q.type === 'SUBMIT_RETURN' && p.returnRecord) {
+      var ret = p.returnRecord;
+      return (ret.outletName || 'Outlet') + ' · Retur ' + (Number(ret.qty) || 0) + ' unit';
+    }
+    if (q && q.type === 'LOG_VISIT' && p.visitLog) {
+      return (p.visitLog.outletName || 'Outlet') + ' · Kunjungan';
+    }
+    if (q && q.type === 'ADD_OUTLET' && p.outlet) {
+      return (p.outlet.name || 'Outlet') + ' · Outlet baru';
+    }
+    if (q && q.type === 'RECORD_COLLECTION' && p.collection) {
+      var col = p.collection;
+      var amtTxt = window.ArbaUtils ? window.ArbaUtils.formatRupiah(col.amount || 0) : String(col.amount || 0);
+      return (col.outletName || 'Outlet') + ' · Tagih ' + amtTxt;
+    }
+    return (q && (q.summary || ('#' + q.id))) || 'Transaksi lokal';
+  }
 
   function renderFieldSalesPwa(container) {
     // Allow URL query override: ?pwa=full or ?pwa=phone
@@ -287,16 +313,22 @@
 
             ${(state.activePwaTab === 'outlet' || state.activePwaTab === 'order') ? `
               <!-- Daily Target Progress Strip (live dari log kunjungan) -->
-              <div class="pwa-kpi-strip px-4 py-2 flex items-center justify-between gap-2 text-[11px]" style="background:#e6f4f2; color:#004d47; padding:0.45rem 1rem; border-bottom:1px solid #cce7e3;">
-                <span class="flex items-center gap-1 whitespace-nowrap">
-                  <span class="material-symbols-outlined text-[14px]" aria-hidden="true">directions_walk</span>
-                  <span>Kunjungan: <b>${repPerf.visitsToday}/${repPerf.dailyVisitTarget}</b></span>
-                </span>
-                <span class="whitespace-nowrap">Order: <b>${repPerf.ordersToday}</b></span>
-                <span class="inline-flex items-center gap-0.5 whitespace-nowrap">
-                  <span>Omset Bln: <b>${repPerf.revenuePct}%</b></span>
-                  ${window.ArbaApp && window.ArbaApp.infoBtn ? window.ArbaApp.infoBtn('Omset bulan ini: ' + window.ArbaUtils.formatRupiah(repPerf.revenueMonth || 0) + ' dari target ' + window.ArbaUtils.formatRupiah(repPerf.monthlyRevenueTarget || 0) + '.', 'Informasi omset bulanan') : ''}
-                </span>
+              <div class="pwa-kpi-strip" style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); background:#e6f4f2; color:#004d47; padding:0.4rem 0.5rem; border-bottom:1px solid #cce7e3; text-align:center;">
+                <div class="flex flex-col items-center justify-center px-1" style="border-right:1px solid #cce7e3;">
+                  <span class="text-[10px] font-medium leading-tight" style="color:#0f766e;">Kunjungan</span>
+                  <b class="text-xs font-mono leading-tight mt-0.5">${repPerf.visitsToday}/${repPerf.dailyVisitTarget}</b>
+                </div>
+                <div class="flex flex-col items-center justify-center px-1" style="border-right:1px solid #cce7e3;">
+                  <span class="text-[10px] font-medium leading-tight" style="color:#0f766e;">Order</span>
+                  <b class="text-xs font-mono leading-tight mt-0.5">${repPerf.ordersToday}</b>
+                </div>
+                <div class="flex flex-col items-center justify-center px-1">
+                  <span class="inline-flex items-center justify-center gap-0.5 text-[10px] font-medium leading-tight" style="color:#0f766e;">
+                    <span>Omset Bln</span>
+                    ${window.ArbaApp && window.ArbaApp.infoBtn ? window.ArbaApp.infoBtn('Omset bulan ini: ' + window.ArbaUtils.formatRupiah(repPerf.revenueMonth || 0) + ' dari target ' + window.ArbaUtils.formatRupiah(repPerf.monthlyRevenueTarget || 0) + '.', 'Informasi omset bulanan') : ''}
+                  </span>
+                  <b class="text-xs font-mono leading-tight mt-0.5">${repPerf.revenuePct}%</b>
+                </div>
               </div>
 
               <!-- Bawaan Saya & Uang Ditarik Hari Ini (Kontrol Anti-Fraud Gudang vs Lapangan) -->
@@ -391,16 +423,22 @@
                   <div class="mt-1 text-[10px] font-medium">${window.ArbaUtils.escapeHtml(state.syncBannerMessage)}</div>
                 ` : offlineQueue.length > 0 ? `
                   <div class="mt-1.5 text-[10px] space-y-0.5" style="color:#92400e;">
-                    <div><b>${offlineQueue.length} transaksi</b> tersimpan aman di memori HP &amp; siap dikirim:</div>
-                    ${offlineQueue.slice(0, 3).map(function (q) {
-                      return `<div class="truncate">• ${window.ArbaUtils.escapeHtml(q.summary || ('Order #' + q.id))}</div>`;
+                    ${(state.showAllOfflineQueue ? offlineQueue : offlineQueue.slice(0, 3)).map(function (q) {
+                      return `<div class="truncate">&bull; ${window.ArbaUtils.escapeHtml(formatQueueItemShort(q))}</div>`;
                     }).join('')}
+                    ${offlineQueue.length > 3 ? `
+                      <button
+                        type="button"
+                        id="btn-pwa-toggle-queue"
+                        aria-expanded="${state.showAllOfflineQueue ? 'true' : 'false'}"
+                        class="mt-0.5 text-[10px] font-bold bg-transparent border-0 p-0 cursor-pointer"
+                        style="color:#78350f; text-decoration:underline;"
+                      >
+                        ${state.showAllOfflineQueue ? 'Sembunyikan' : '+' + (offlineQueue.length - 3) + ' lainnya'}
+                      </button>
+                    ` : ''}
                   </div>
-                ` : `
-                  <div class="mt-1 text-[10px]" style="color:#92400e;">
-                    Input order &amp; kunjungan tetap berjalan tanpa sinyal. Data otomatis dikirim ke pusat saat online kembali.
-                  </div>
-                `}
+                ` : ''}
               </div>
             ` : ''}
 
@@ -1452,6 +1490,15 @@
         } else {
           window.ArbaStore.syncNow();
         }
+      });
+    }
+
+    // Toggle fold/unfold for >3 offline queue items
+    var btnToggleQueue = container.querySelector('#btn-pwa-toggle-queue');
+    if (btnToggleQueue) {
+      btnToggleQueue.addEventListener('click', function () {
+        state.showAllOfflineQueue = !state.showAllOfflineQueue;
+        renderFieldSalesPwa(container);
       });
     }
 
