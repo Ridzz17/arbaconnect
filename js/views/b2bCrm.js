@@ -245,6 +245,84 @@
           </div>
         </div>
 
+        <!-- Verifikasi Pengajuan Outlet Baru dari Sales (Maker-Checker) -->
+        ${(function () {
+          var allReqs = appState.outletRequests || [];
+          if (!allReqs.length) return '';
+          var pendingReqs = allReqs.filter(function (r) { return r.status === 'PENDING'; });
+          var sortedReqs = pendingReqs.concat(allReqs.filter(function (r) { return r.status !== 'PENDING'; })).slice(0, 8);
+          return `
+            <div id="sec-crm-outlet-requests" class="bg-surface-container-lowest p-4 rounded-xl border border-border-subtle/60 flex flex-col gap-3">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-border-subtle/40">
+                <div class="flex items-start gap-2">
+                  <span class="material-symbols-outlined text-primary text-[20px] shrink-0">add_business</span>
+                  <div>
+                    <h2 class="text-sm font-bold text-on-surface">Daftar Pengajuan Outlet Baru (Verifikasi Admin)</h2>
+                    <p class="text-[11px] text-on-surface-variant">Calon apotek/outlet yang diajukan oleh Sales Lapangan sebelum diaktifkan ke direktori resmi B2B.</p>
+                  </div>
+                </div>
+                <span class="badge ${pendingReqs.length > 0 ? 'badge-warning' : 'badge-success'} self-start sm:self-center shrink-0 whitespace-nowrap">
+                  ${pendingReqs.length} Menunggu Verifikasi
+                </span>
+              </div>
+              <div class="space-y-2">
+                ${sortedReqs.map(function (req) {
+                  var out = req.outlet || {};
+                  var isPending = req.status === 'PENDING';
+                  var isApproved = req.status === 'APPROVED';
+                  var stBadge = isApproved
+                    ? '<span class="badge badge-success whitespace-nowrap">DISETUJUI' + (req.approvedOutletId ? ' · ' + window.ArbaUtils.escapeHtml(req.approvedOutletId) : '') + '</span>'
+                    : (req.status === 'REJECTED'
+                      ? '<span class="badge badge-danger whitespace-nowrap">DITOLAK</span>'
+                      : '<span class="badge badge-warning whitespace-nowrap">MENUNGGU</span>');
+                  var reqTime = req.requestedAt ? new Date(req.requestedAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '-';
+                  return `
+                    <div class="p-3 rounded-lg bg-surface-container-low border border-border-subtle/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                      <div class="min-w-0 flex-1 space-y-0.5">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          ${stBadge}
+                          <span class="font-bold text-on-surface">${window.ArbaUtils.escapeHtml(out.name || '-')}</span>
+                          <span class="text-[11px] text-on-surface-variant">(${window.ArbaUtils.escapeHtml(out.type || 'Apotek')} · ${window.ArbaUtils.escapeHtml(out.cityName || out.city || '-')})</span>
+                        </div>
+                        <div class="text-[11px] text-on-surface-variant">
+                          ${window.ArbaUtils.escapeHtml(out.address || '-')} · GPS: <span class="font-mono">${Number(out.lat || 0).toFixed(4)}, ${Number(out.lng || 0).toFixed(4)}</span>
+                        </div>
+                        <div class="text-[11px] text-on-surface-variant">
+                          PIC: <b class="text-on-surface">${window.ArbaUtils.escapeHtml(out.picName || '-')}</b> (${window.ArbaUtils.escapeHtml(out.picPhone || '-')}) · Skema: <b>${window.ArbaUtils.escapeHtml(out.terms || 'Konsinyasi')}</b>
+                        </div>
+                        <div class="text-[10px] text-on-surface-variant">
+                          Diajukan oleh <b class="text-primary">${window.ArbaUtils.escapeHtml(req.requestedBy || '-')}</b> · ${window.ArbaUtils.escapeHtml(reqTime)}
+                          ${!isPending && req.reviewedBy ? ` · Diverifikasi oleh <b>${window.ArbaUtils.escapeHtml(req.reviewedBy)}</b>${req.reviewNotes ? ' (' + window.ArbaUtils.escapeHtml(req.reviewNotes) + ')' : ''}` : ''}
+                        </div>
+                      </div>
+                      ${isPending && !isSalesRole ? `
+                        <div class="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            class="btn-reject-outlet-req px-3 py-1.5 rounded-lg bg-surface-container-lowest hover:bg-rose-50 text-rose-600 border border-rose-300 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                            data-req-id="${window.ArbaUtils.escapeHtml(req.id)}"
+                            data-outlet-name="${window.ArbaUtils.escapeHtml(out.name || '')}"
+                          >
+                            Tolak
+                          </button>
+                          <button
+                            type="button"
+                            class="btn-approve-outlet-req px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white border-0 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                            data-req-id="${window.ArbaUtils.escapeHtml(req.id)}"
+                            data-outlet-name="${window.ArbaUtils.escapeHtml(out.name || '')}"
+                          >
+                            Setujui &amp; Aktifkan
+                          </button>
+                        </div>
+                      ` : ''}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          `;
+        })()}
+
         <!-- AR Aging & Penagihan Piutang Cepat (Ide 5) -->
         ${(function () {
           var aging = window.ArbaStore.getArAgingReport ? window.ArbaStore.getArAgingReport() : null;
@@ -1148,6 +1226,27 @@
         var oId = btn.getAttribute('data-outlet-id');
         var target = window.ArbaStore.getState().outlets.find(function (o) { return o.id === oId || o.code === oId; });
         if (target) openCrmCollectionModal(target);
+      });
+    });
+
+    // Outlet Request Approval / Rejection (Admin Verification)
+    container.querySelectorAll('.btn-approve-outlet-req').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var reqId = btn.getAttribute('data-req-id');
+        var outName = btn.getAttribute('data-outlet-name') || 'outlet ini';
+        var inputLimit = window.prompt('Setujui pengajuan "' + outName + '".\nMasukkan Plafon Kredit awal (Rp):', '10000000');
+        if (inputLimit === null) return;
+        var limit = Number(String(inputLimit).replace(/\D/g, '')) || 10000000;
+        window.ArbaStore.approveOutletRequest(reqId, { creditLimit: limit });
+      });
+    });
+    container.querySelectorAll('.btn-reject-outlet-req').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var reqId = btn.getAttribute('data-req-id');
+        var outName = btn.getAttribute('data-outlet-name') || 'outlet ini';
+        var reason = window.prompt('Alasan menolak pengajuan "' + outName + '":', 'Data alamat/legalitas belum lengkap');
+        if (reason === null) return;
+        window.ArbaStore.rejectOutletRequest(reqId, reason);
       });
     });
 

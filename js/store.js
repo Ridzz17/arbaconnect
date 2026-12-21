@@ -160,6 +160,7 @@ window.ArbaStore = (function() {
           ledger: parsed.ledger || ArbaData.ledger,
           auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : buildInitialAuditLogsLocal(ArbaData),
           outlets: hydratedOutlets,
+          outletRequests: Array.isArray(parsed.outletRequests) ? parsed.outletRequests : [],
           orders: parsed.orders || ArbaData.orders,
           returns: Array.isArray(parsed.returns) ? parsed.returns : JSON.parse(JSON.stringify(ArbaData.returns || [])),
           collections: Array.isArray(parsed.collections) ? parsed.collections : JSON.parse(JSON.stringify(ArbaData.collections || [])),
@@ -191,6 +192,7 @@ window.ArbaStore = (function() {
       ledger: JSON.parse(JSON.stringify(ArbaData.ledger)),
       auditLogs: buildInitialAuditLogsLocal(ArbaData),
       outlets: JSON.parse(JSON.stringify(ArbaData.outlets)),
+      outletRequests: [],
       orders: JSON.parse(JSON.stringify(ArbaData.orders)),
       returns: JSON.parse(JSON.stringify(ArbaData.returns || [])),
       collections: JSON.parse(JSON.stringify(ArbaData.collections || [])),
@@ -231,6 +233,7 @@ window.ArbaStore = (function() {
         ledger: state.ledger,
         auditLogs: state.auditLogs || [],
         outlets: state.outlets,
+        outletRequests: state.outletRequests || [],
         orders: state.orders,
         returns: state.returns || [],
         collections: state.collections || [],
@@ -926,6 +929,7 @@ window.ArbaStore = (function() {
     if (Array.isArray(centralState.ledger)) state.ledger = centralState.ledger;
     if (Array.isArray(centralState.auditLogs)) state.auditLogs = centralState.auditLogs;
     if (Array.isArray(centralState.outlets)) state.outlets = centralState.outlets;
+    if (Array.isArray(centralState.outletRequests)) state.outletRequests = centralState.outletRequests;
     if (Array.isArray(centralState.orders)) state.orders = centralState.orders;
     if (Array.isArray(centralState.returns)) state.returns = centralState.returns;
     if (Array.isArray(centralState.collections)) state.collections = centralState.collections;
@@ -1372,7 +1376,155 @@ window.ArbaStore = (function() {
     return manifest;
   }
 
+  function requestOutlet(newOutlet) {
+    const cityDefaultCoords = {
+      Solo: { lat: -7.5695, lng: 110.8250 },
+      Surakarta: { lat: -7.5695, lng: 110.8250 },
+      Sukoharjo: { lat: -7.6819, lng: 110.8408 },
+      Karanganyar: { lat: -7.5965, lng: 110.9461 },
+      Klaten: { lat: -7.7056, lng: 110.6015 },
+      Boyolali: { lat: -7.5305, lng: 110.5964 },
+      Sragen: { lat: -7.4272, lng: 111.0221 }
+    };
+    const city = String((newOutlet && newOutlet.city) || 'Solo').trim();
+    const fallbackCoord = cityDefaultCoords[city] || cityDefaultCoords.Solo;
+    const lat = !isNaN(Number(newOutlet && newOutlet.lat)) && Number(newOutlet.lat) !== 0
+      ? Number(newOutlet.lat)
+      : Number((fallbackCoord.lat + (Math.random() - 0.5) * 0.012).toFixed(5));
+    const lng = !isNaN(Number(newOutlet && newOutlet.lng)) && Number(newOutlet.lng) !== 0
+      ? Number(newOutlet.lng)
+      : Number((fallbackCoord.lng + (Math.random() - 0.5) * 0.012).toFixed(5));
+    const requesterName = (newOutlet && newOutlet.salesRep) || (state.currentUser && state.currentUser.name) || state.currentSalesRep || 'Sales Lapangan';
+    const requestObj = {
+      id: 'REQ-OUT-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+      status: 'PENDING',
+      requestedBy: requesterName,
+      requestedByUserId: (state.currentUser && state.currentUser.id) || null,
+      requestedAt: new Date().toISOString(),
+      outlet: {
+        name: String((newOutlet && newOutlet.name) || 'Apotek Mitra Baru').trim(),
+        type: String((newOutlet && newOutlet.type) || 'Apotek Mandiri').trim(),
+        city,
+        cityName: String((newOutlet && newOutlet.cityName) || (city === 'Solo' ? 'Surakarta' : city)).trim(),
+        lat,
+        lng,
+        salesRep: requesterName,
+        picName: String((newOutlet && newOutlet.picName) || 'Apoteker Penanggung Jawab').trim(),
+        picPhone: String((newOutlet && newOutlet.picPhone) || '').trim(),
+        address: String((newOutlet && newOutlet.address) || city).trim(),
+        terms: String((newOutlet && newOutlet.terms) || 'Konsinyasi (Titip Jual)').trim(),
+        creditLimit: Math.max(0, Number(newOutlet && newOutlet.creditLimit) || 10000000)
+      },
+      approvedOutletId: null,
+      reviewedBy: null,
+      reviewedAt: null,
+      reviewNotes: ''
+    };
+    if (!Array.isArray(state.outletRequests)) state.outletRequests = [];
+    state.outletRequests = [requestObj, ...state.outletRequests];
+    recordAuditLog({
+      action: 'OUTLET_REQUEST_SUBMITTED',
+      actor: requesterName,
+      outletName: requestObj.outlet.name,
+      docRef: requestObj.id,
+      details: `Pengajuan outlet baru "${requestObj.outlet.name}" (${requestObj.outlet.cityName}) dikirim untuk verifikasi Admin.`
+    });
+    showToast(`Pengajuan outlet "${requestObj.outlet.name}" dikirim untuk verifikasi Admin!`, 'hourglass_top');
+    notify();
+    syncMutationToServer('REQUEST_OUTLET', { request: requestObj }, `Pengajuan Outlet ${requestObj.outlet.name}`);
+    return requestObj;
+  }
+
+  function approveOutletRequest(requestId, overrides) {
+    if (!Array.isArray(state.outletRequests)) return null;
+    const req = state.outletRequests.find(r => r.id === requestId);
+    if (!req || req.status !== 'PENDING') return null;
+    const ov = overrides || {};
+    const out = req.outlet || {};
+    const newId = `AP-SLO-${168 + state.outlets.length + 1}`;
+    const limit = Math.max(0, Number(ov.creditLimit != null ? ov.creditLimit : out.creditLimit) || 10000000);
+    const terms = String(ov.terms || out.terms || 'Konsinyasi (Titip Jual)').trim();
+    const reviewer = (state.currentUser && state.currentUser.name) || 'Admin';
+    const fullOutlet = {
+      id: newId,
+      code: newId,
+      name: out.name || 'Apotek Mitra Baru',
+      address: out.address || 'Solo Raya',
+      city: out.city || 'Solo',
+      cityName: out.cityName || (out.city === 'Solo' ? 'Surakarta' : out.city),
+      lat: Number(out.lat) || -7.5695,
+      lng: Number(out.lng) || 110.8250,
+      type: out.type || 'Apotek Mandiri',
+      picName: out.picName || 'Apoteker Penanggung Jawab',
+      picRole: 'Apoteker Pengelola Apotek (APA)',
+      picPhone: out.picPhone || '62812000000',
+      salesRep: out.salesRep || req.requestedBy || 'Budi Santoso',
+      salesArea: out.cityName || out.city || 'Solo Tengah',
+      terms,
+      creditLimit: limit,
+      creditUsed: 0,
+      creditRemaining: limit,
+      creditStatus: 'Lancar',
+      lastOrderDate: 'Hari Ini (Baru)',
+      orderFrequency: 'Akun Baru',
+      ytdTotal: 0,
+      lastVisitDate: 'Hari Ini',
+      visitNotes: `"Outlet diajukan oleh ${req.requestedBy} dan disetujui oleh ${reviewer}."`
+    };
+    state.outlets = [fullOutlet, ...state.outlets];
+    req.status = 'APPROVED';
+    req.approvedOutletId = newId;
+    req.reviewedBy = reviewer;
+    req.reviewedAt = new Date().toISOString();
+    req.reviewNotes = String(ov.notes || 'Disetujui & diaktifkan di direktori B2B.').trim();
+    recordAuditLog({
+      action: 'OUTLET_REQUEST_APPROVED',
+      actor: reviewer,
+      outletId: newId,
+      outletName: fullOutlet.name,
+      docRef: req.id,
+      details: `Pengajuan outlet "${fullOutlet.name}" disetujui menjadi ${newId}.`
+    });
+    showToast(`Outlet "${fullOutlet.name}" (${newId}) disetujui & aktif di direktori!`, 'verified');
+    notify();
+    syncMutationToServer('APPROVE_OUTLET_REQUEST', {
+      requestId,
+      outletId: newId,
+      creditLimit: limit,
+      terms,
+      notes: req.reviewNotes
+    }, `Verifikasi Setuju Outlet ${fullOutlet.name}`);
+    return fullOutlet;
+  }
+
+  function rejectOutletRequest(requestId, reason) {
+    if (!Array.isArray(state.outletRequests)) return false;
+    const req = state.outletRequests.find(r => r.id === requestId);
+    if (!req || req.status !== 'PENDING') return false;
+    const reviewer = (state.currentUser && state.currentUser.name) || 'Admin';
+    const note = String(reason || 'Ditolak oleh Admin').trim();
+    req.status = 'REJECTED';
+    req.reviewedBy = reviewer;
+    req.reviewedAt = new Date().toISOString();
+    req.reviewNotes = note;
+    recordAuditLog({
+      action: 'OUTLET_REQUEST_REJECTED',
+      actor: reviewer,
+      outletName: (req.outlet && req.outlet.name) || '-',
+      docRef: req.id,
+      details: `Pengajuan outlet "${(req.outlet && req.outlet.name) || '-'}" ditolak. Alasan: ${note}`
+    });
+    showToast(`Pengajuan outlet "${(req.outlet && req.outlet.name) || ''}" telah ditolak.`, 'cancel');
+    notify();
+    syncMutationToServer('REJECT_OUTLET_REQUEST', { requestId, reason: note }, `Tolak Pengajuan Outlet ${(req.outlet && req.outlet.name) || ''}`);
+    return true;
+  }
+
   function addOutlet(newOutlet) {
+    const isFieldSales = state.currentRole === 'field-sales' || (state.currentUser && state.currentUser.role === 'field-sales');
+    if (isFieldSales) {
+      return requestOutlet(newOutlet);
+    }
     const id = `AP-SLO-${168 + state.outlets.length + 1}`;
     const limit = Number(newOutlet.creditLimit) || 10000000;
     const cityDefaultCoords = {
@@ -3636,6 +3788,9 @@ window.ArbaStore = (function() {
     markOrderDelivered,
     addDriverManifest,
     addOutlet,
+    requestOutlet,
+    approveOutletRequest,
+    rejectOutletRequest,
     getConsignmentRebalanceRecommendations,
     executeConsignmentRebalance,
     batchExecuteConsignmentRebalance,

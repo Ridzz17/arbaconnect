@@ -436,7 +436,28 @@ window.ArbaOfflineSync = (function () {
         }
       });
 
-      const allMutations = Array.from(mergedMap.values()).sort((a, b) => a.createdAt - b.createdAt);
+      const rawMutations = Array.from(mergedMap.values()).sort((a, b) => a.createdAt - b.createdAt);
+      const isFieldSalesCaller = storeState && (storeState.currentRole === 'field-sales' || (storeState.currentUser && storeState.currentUser.role === 'field-sales'));
+      // Migrasikan antrean lama ADD_OUTLET milik field-sales menjadi REQUEST_OUTLET agar lolos RBAC Maker-Checker
+      const allMutations = rawMutations.map((m) => {
+        if (isFieldSalesCaller && m && m.type === 'ADD_OUTLET' && m.payload && m.payload.outlet) {
+          const legacyOutlet = m.payload.outlet;
+          return Object.assign({}, m, {
+            type: 'REQUEST_OUTLET',
+            summary: 'Pengajuan Outlet ' + (legacyOutlet.name || 'Baru'),
+            payload: {
+              request: {
+                id: 'REQ-OUT-' + (m.createdAt || Date.now()),
+                status: 'PENDING',
+                requestedBy: legacyOutlet.salesRep || (storeState.currentUser && storeState.currentUser.name) || 'Sales Lapangan',
+                requestedAt: new Date(m.createdAt || Date.now()).toISOString(),
+                outlet: legacyOutlet
+              }
+            }
+          });
+        }
+        return m;
+      });
 
       emitSyncProgress({
         phase: 'syncing',

@@ -13,7 +13,7 @@
       if (typeof window !== 'undefined' && 'caches' in window) {
         window.caches.keys().then(function (keys) {
           keys.forEach(function (k) {
-            if (k.indexOf('arbaconnect-pwa-') === 0 && k !== 'arbaconnect-pwa-v58') {
+            if (k.indexOf('arbaconnect-pwa-') === 0 && k !== 'arbaconnect-pwa-v59') {
               window.caches.delete(k);
             }
           });
@@ -644,9 +644,11 @@
       // Notification badge & dynamic items
       var analytics = window.ArbaStore.getAnalytics ? window.ArbaStore.getAnalytics() : {};
       var pendingCount = state.orders.filter(function (o) { return o.status === 'PENDING'; }).length;
+      var isAdminNotif = state.currentRole !== 'field-sales' && state.currentRole !== 'inventory';
+      var pendingOutletReqs = isAdminNotif ? (state.outletRequests || []).filter(function (r) { return r.status === 'PENDING'; }).length : 0;
       var ropCount = (analytics.orangeStockAlarms || []).length;
       var expCount = (analytics.pinkExpiryAlarms || []).length;
-      var totalNotifs = pendingCount + ropCount + expCount;
+      var totalNotifs = pendingCount + pendingOutletReqs + ropCount + expCount;
 
       var notifBadge = document.getElementById('header-notif-badge');
       var notifCountLabel = document.getElementById('notif-pending-count-label');
@@ -660,6 +662,12 @@
       }
       if (notifContainer) {
         var itemsHtml = '';
+        if (pendingOutletReqs > 0) {
+          itemsHtml += '<div data-notif-nav="b2b-crm-directory" data-notif-section="sec-crm-outlet-requests" class="search-item flex items-center gap-2 cursor-pointer p-2 rounded-lg hover:bg-surface-container-low transition-colors">' +
+            '<span class="material-symbols-outlined text-primary text-[18px] shrink-0">add_business</span>' +
+            '<div class="flex flex-col"><span class="font-medium text-on-surface">' + pendingOutletReqs + ' Pengajuan Outlet Baru</span>' +
+            '<span class="text-[11px] text-on-surface-variant">Verifikasi di Direktori B2B CRM</span></div></div>';
+        }
         if (pendingCount > 0) {
           itemsHtml += '<div data-notif-nav="order-approval-queue" class="search-item flex items-center gap-2 cursor-pointer p-2 rounded-lg hover:bg-surface-container-low transition-colors">' +
             '<span class="material-symbols-outlined text-primary text-[18px] shrink-0">shopping_bag</span>' +
@@ -687,10 +695,19 @@
           el.addEventListener('click', function () {
             var target = el.getAttribute('data-notif-nav');
             var filter = el.getAttribute('data-notif-filter');
+            var sectionId = el.getAttribute('data-notif-section');
             var menu = document.getElementById('header-notif-menu');
             if (menu) menu.classList.add('hidden');
             if (target) {
               self.navigate(target);
+              if (sectionId) {
+                setTimeout(function () {
+                  var secEl = document.getElementById(sectionId);
+                  if (secEl && typeof secEl.scrollIntoView === 'function') {
+                    secEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }
+                }, 120);
+              }
               if (target === 'inventory-stock-ledger' && filter && window.ArbaViews && typeof window.ArbaViews.focusInventorySection === 'function') {
                 setTimeout(function () {
                   window.ArbaViews.focusInventorySection('sec-inv-catalog', filter);
@@ -788,6 +805,12 @@
       }
 
       if (ordBadge) {
+        if (pendingOutletReqs > 0) {
+          itemsHtml += '<div data-notif-nav="b2b-crm-directory" data-notif-section="sec-crm-outlet-requests" class="search-item flex items-center gap-2 cursor-pointer p-2 rounded-lg hover:bg-surface-container-low transition-colors">' +
+            '<span class="material-symbols-outlined text-primary text-[18px] shrink-0">add_business</span>' +
+            '<div class="flex flex-col"><span class="font-medium text-on-surface">' + pendingOutletReqs + ' Pengajuan Outlet Baru</span>' +
+            '<span class="text-[11px] text-on-surface-variant">Verifikasi di Direktori B2B CRM</span></div></div>';
+        }
         if (pendingCount > 0) {
           ordBadge.textContent = pendingCount;
           ordBadge.classList.remove('hidden');

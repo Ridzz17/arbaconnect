@@ -2136,6 +2136,10 @@ function getCentralState() {
       parsed.collections = master.collections || [];
       needsSave = true;
     }
+    if (!Array.isArray(parsed.outletRequests)) {
+      parsed.outletRequests = master.outletRequests || [];
+      needsSave = true;
+    }
     if (!parsed.stateVersion) {
       parsed.stateVersion = 1;
       needsSave = true;
@@ -2150,6 +2154,7 @@ function getCentralState() {
     ledger: master.ledger,
     auditLogs: buildInitialAuditLogs(master),
     outlets: master.outlets,
+    outletRequests: master.outletRequests || [],
     orders: master.orders,
     returns: master.returns || [],
     collections: master.collections || [],
@@ -2955,6 +2960,132 @@ function applyMutationOnCentralState(state, mutation, callerUser) {
       break;
     }
 
+    case 'REQUEST_OUTLET': {
+      const reqObj = p.request || {};
+      const out = reqObj.outlet || p.outlet || {};
+      const name = String(out.name || '').trim();
+      if (!name) break;
+      if (!Array.isArray(state.outletRequests)) state.outletRequests = [];
+      const reqId = String(reqObj.id || ('REQ-OUT-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6)));
+      if (state.outletRequests.some((r) => r.id === reqId)) break;
+      const city = String(out.city || 'Solo').trim();
+      const requesterName = String(reqObj.requestedBy || out.salesRep || (callerUser && callerUser.name) || 'Sales Lapangan').trim();
+      const cleanReq = {
+        id: reqId,
+        status: 'PENDING',
+        requestedBy: requesterName,
+        requestedByUserId: (callerUser && callerUser.id) || reqObj.requestedByUserId || null,
+        requestedAt: String(reqObj.requestedAt || new Date().toISOString()),
+        outlet: {
+          name,
+          type: String(out.type || 'Apotek Mandiri').trim(),
+          city,
+          cityName: String(out.cityName || (city === 'Solo' ? 'Surakarta' : city)).trim(),
+          lat: Number(out.lat) || -7.5695,
+          lng: Number(out.lng) || 110.8250,
+          salesRep: String(out.salesRep || requesterName).trim(),
+          picName: String(out.picName || 'Apoteker Penanggung Jawab').trim(),
+          picPhone: String(out.picPhone || '').trim(),
+          address: String(out.address || city).trim(),
+          terms: String(out.terms || 'Konsinyasi (Titip Jual)').trim(),
+          creditLimit: Math.max(0, Number(out.creditLimit) || 10000000)
+        },
+        approvedOutletId: null,
+        reviewedBy: null,
+        reviewedAt: null,
+        reviewNotes: ''
+      };
+      state.outletRequests = [cleanReq, ...state.outletRequests];
+      recordServerAuditLog(state, {
+        action: 'OUTLET_REQUEST_SUBMITTED',
+        actor: requesterName,
+        actorRole: (callerUser && callerUser.title) || 'Sales Lapangan',
+        outletName: name,
+        docRef: reqId,
+        details: `Pengajuan outlet baru "${name}" (${cleanReq.outlet.cityName}) diajukan untuk verifikasi Admin.`
+      });
+      break;
+    }
+
+    case 'APPROVE_OUTLET_REQUEST': {
+      if (!Array.isArray(state.outletRequests)) break;
+      const targetReq = state.outletRequests.find((r) => r.id === p.requestId);
+      if (!targetReq || targetReq.status !== 'PENDING') break;
+      const out = targetReq.outlet || {};
+      const newId = (p.outletId && !state.outlets.some((o) => o.id === p.outletId))
+        ? String(p.outletId)
+        : `AP-SLO-${168 + state.outlets.length + 1}`;
+      const limit = Math.max(0, Number(p.creditLimit != null ? p.creditLimit : out.creditLimit) || 10000000);
+      const terms = String(p.terms || out.terms || 'Konsinyasi (Titip Jual)').trim();
+      const reviewer = (callerUser && callerUser.name) || 'Admin';
+      const nowIso = new Date().toISOString();
+      const fullOutlet = {
+        id: newId,
+        code: newId,
+        name: out.name || 'Apotek Mitra Baru',
+        address: out.address || 'Solo Raya',
+        city: out.city || 'Solo',
+        cityName: out.cityName || (out.city === 'Solo' ? 'Surakarta' : out.city),
+        lat: Number(out.lat) || -7.5695,
+        lng: Number(out.lng) || 110.8250,
+        type: out.type || 'Apotek Mandiri',
+        picName: out.picName || 'Apoteker Penanggung Jawab',
+        picRole: 'Apoteker Pengelola Apotek (APA)',
+        picPhone: out.picPhone || '62812000000',
+        salesRep: out.salesRep || targetReq.requestedBy || 'Budi Santoso',
+        salesArea: out.cityName || out.city || 'Solo Tengah',
+        terms,
+        creditLimit: limit,
+        creditUsed: 0,
+        creditRemaining: limit,
+        creditStatus: 'Lancar',
+        lastOrderDate: 'Hari Ini (Baru)',
+        orderFrequency: 'Akun Baru',
+        ytdTotal: 0,
+        lastVisitDate: 'Hari Ini',
+        visitNotes: `"Outlet diajukan oleh ${targetReq.requestedBy} dan disetujui oleh ${reviewer} pada koordinat GPS (${Number(out.lat) || -7.5695}, ${Number(out.lng) || 110.8250})."`
+      };
+      if (!state.outlets.some((o) => o.id === newId)) {
+        state.outlets = [fullOutlet, ...state.outlets];
+      }
+      targetReq.status = 'APPROVED';
+      targetReq.approvedOutletId = newId;
+      targetReq.reviewedBy = reviewer;
+      targetReq.reviewedAt = nowIso;
+      targetReq.reviewNotes = String(p.notes || 'Disetujui & diaktifkan di direktori B2B.').trim();
+      recordServerAuditLog(state, {
+        action: 'OUTLET_REQUEST_APPROVED',
+        actor: reviewer,
+        actorRole: (callerUser && callerUser.title) || 'Admin',
+        outletId: newId,
+        outletName: fullOutlet.name,
+        docRef: targetReq.id,
+        details: `Pengajuan outlet "${fullOutlet.name}" disetujui menjadi ${newId} (Plafon: Rp ${limit.toLocaleString('id-ID')}, Skema: ${terms}).`
+      });
+      break;
+    }
+
+    case 'REJECT_OUTLET_REQUEST': {
+      if (!Array.isArray(state.outletRequests)) break;
+      const targetReq = state.outletRequests.find((r) => r.id === p.requestId);
+      if (!targetReq || targetReq.status !== 'PENDING') break;
+      const reviewer = (callerUser && callerUser.name) || 'Admin';
+      const reason = String(p.reason || 'Ditolak oleh Admin').trim();
+      targetReq.status = 'REJECTED';
+      targetReq.reviewedBy = reviewer;
+      targetReq.reviewedAt = new Date().toISOString();
+      targetReq.reviewNotes = reason;
+      recordServerAuditLog(state, {
+        action: 'OUTLET_REQUEST_REJECTED',
+        actor: reviewer,
+        actorRole: (callerUser && callerUser.title) || 'Admin',
+        outletName: (targetReq.outlet && targetReq.outlet.name) || '-',
+        docRef: targetReq.id,
+        details: `Pengajuan outlet "${(targetReq.outlet && targetReq.outlet.name) || '-'}" ditolak. Alasan: ${reason}`
+      });
+      break;
+    }
+
     case 'RECORD_WAREHOUSE_LOAD': {
       const prod = findProduct(state, p.sku);
       const rep = (state.salesTeam || []).find((s) => s.name === p.salesRep) || state.salesTeam[0];
@@ -3641,6 +3772,7 @@ const ROLE_ALLOWED_MUTATIONS = {
     'SUBMIT_ORDER', 'LOG_VISIT', 'APPROVE_ORDER', 'APPROVE_EXPIRY_OVERRIDE', 'BATCH_APPROVE_ORDERS', 'REJECT_ORDER',
     'ADD_INBOUND_BATCH', 'ADJUST_STOCK', 'QUARANTINE_BATCH', 'SUBSTITUTE_BATCH', 'ADJUST_ORDER_QTY',
     'CREATE_SUPPLIER_PO', 'SCHEDULE_VISIT', 'MARK_DELIVERED', 'ADD_DRIVER_MANIFEST', 'ADD_OUTLET',
+    'REQUEST_OUTLET', 'APPROVE_OUTLET_REQUEST', 'REJECT_OUTLET_REQUEST',
     'RECORD_WAREHOUSE_LOAD', 'RECONCILE_LOADING', 'IMPORT_OUTLETS', 'IMPORT_PRODUCTS',
     'REBALANCE_CONSIGNMENT', 'BATCH_REBALANCE_CONSIGNMENT', 'RESOLVE_EXPIRY_ALARM',
     'UPDATE_OUTLET_CREDIT_POLICY', 'SUBMIT_RETURN', 'VERIFY_RETURN', 'DESTROY_RETURN_BAP', 'RECORD_COLLECTION',
@@ -3648,21 +3780,23 @@ const ROLE_ALLOWED_MUTATIONS = {
   ]),
   'inventory': new Set([
     'ADD_INBOUND_BATCH', 'ADJUST_STOCK', 'QUARANTINE_BATCH', 'SUBSTITUTE_BATCH', 'ADJUST_ORDER_QTY',
-    'CREATE_SUPPLIER_PO', 'RECORD_WAREHOUSE_LOAD', 'RECONCILE_LOADING', 'IMPORT_PRODUCTS',
+    'CREATE_SUPPLIER_PO', 'RECORD_WAREHOUSE_LOAD', 'RECONCILE_LOADING', 'IMPORT_PRODUCTS', 'REQUEST_OUTLET',
     'APPROVE_ORDER', 'APPROVE_EXPIRY_OVERRIDE', 'BATCH_APPROVE_ORDERS', 'MARK_DELIVERED', 'ADD_DRIVER_MANIFEST', 'REBALANCE_CONSIGNMENT',
     'BATCH_REBALANCE_CONSIGNMENT', 'RESOLVE_EXPIRY_ALARM', 'SUBMIT_RETURN', 'VERIFY_RETURN', 'DESTROY_RETURN_BAP',
     'UPDATE_USER', 'CHANGE_USER_PASSWORD'
   ]),
   'sales-ops': new Set([
     'APPROVE_ORDER', 'APPROVE_EXPIRY_OVERRIDE', 'BATCH_APPROVE_ORDERS', 'REJECT_ORDER', 'SUBSTITUTE_BATCH',
-    'ADJUST_ORDER_QTY', 'MARK_DELIVERED', 'ADD_DRIVER_MANIFEST', 'ADD_OUTLET', 'SCHEDULE_VISIT',
+    'ADJUST_ORDER_QTY', 'MARK_DELIVERED', 'ADD_DRIVER_MANIFEST', 'ADD_OUTLET', 'REQUEST_OUTLET',
+    'APPROVE_OUTLET_REQUEST', 'REJECT_OUTLET_REQUEST', 'SCHEDULE_VISIT',
     'IMPORT_OUTLETS', 'UPDATE_OUTLET_CREDIT_POLICY', 'REBALANCE_CONSIGNMENT',
     'BATCH_REBALANCE_CONSIGNMENT', 'RESOLVE_EXPIRY_ALARM', 'SUBMIT_ORDER', 'LOG_VISIT',
     'SUBMIT_RETURN', 'VERIFY_RETURN', 'RECORD_COLLECTION',
     'UPDATE_USER', 'CHANGE_USER_PASSWORD'
   ]),
   'field-sales': new Set([
-    'SUBMIT_ORDER', 'LOG_VISIT', 'SCHEDULE_VISIT', 'SUBMIT_RETURN', 'RECORD_COLLECTION', 'UPDATE_USER', 'CHANGE_USER_PASSWORD'
+    'SUBMIT_ORDER', 'LOG_VISIT', 'SCHEDULE_VISIT', 'SUBMIT_RETURN', 'RECORD_COLLECTION',
+    'REQUEST_OUTLET', 'UPDATE_USER', 'CHANGE_USER_PASSWORD'
   ])
 };
 
@@ -4519,6 +4653,7 @@ const server = http.createServer(async (req, res) => {
           if (Array.isArray(cs.products) && cs.products.length) state.products = cs.products;
           if (Array.isArray(cs.ledger) && cs.ledger.length) state.ledger = cs.ledger;
           if (Array.isArray(cs.outlets) && cs.outlets.length) state.outlets = cs.outlets;
+          if (Array.isArray(cs.outletRequests)) state.outletRequests = cs.outletRequests;
           if (Array.isArray(cs.orders) && cs.orders.length) state.orders = cs.orders;
           if (Array.isArray(cs.supplierPOs)) state.supplierPOs = cs.supplierPOs;
           if (Array.isArray(cs.salesVisits)) state.salesVisits = cs.salesVisits;
@@ -4602,6 +4737,7 @@ const server = http.createServer(async (req, res) => {
       ledger: master.ledger,
       auditLogs: buildInitialAuditLogs(master),
       outlets: master.outlets,
+      outletRequests: [],
       orders: master.orders,
       supplierPOs: master.supplierPOs,
       salesVisits: master.salesVisits,

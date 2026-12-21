@@ -57,6 +57,9 @@
     if (q && q.type === 'LOG_VISIT' && p.visitLog) {
       return (p.visitLog.outletName || 'Outlet') + ' · Kunjungan';
     }
+    if (q && q.type === 'REQUEST_OUTLET' && p.request && p.request.outlet) {
+      return (p.request.outlet.name || 'Outlet') + ' · Pengajuan outlet baru';
+    }
     if (q && q.type === 'ADD_OUTLET' && p.outlet) {
       return (p.outlet.name || 'Outlet') + ' · Outlet baru';
     }
@@ -450,6 +453,36 @@
                 <div id="pwa-akun-mount"></div>
               ` : state.activePwaTab === 'outlet' ? `
               <!-- Tab 1: Outdoor GPS Check-In & Outlet Card -->
+              ${(function () {
+                var myReqs = (appState.outletRequests || []).filter(function (r) {
+                  return !currentRep || !r.requestedBy || r.requestedBy === currentRep || (appState.currentUser && r.requestedByUserId === appState.currentUser.id);
+                }).slice(0, 3);
+                if (!myReqs.length) return '';
+                return `
+                  <div class="p-2.5 rounded-xl border border-slate-200 bg-white space-y-1.5 mb-2.5" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:0.65rem;">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[11px] font-bold uppercase tracking-wider text-slate-600">Status Pengajuan Outlet</span>
+                      <span class="text-[10px] font-semibold text-primary">${myReqs.filter(function (r) { return r.status === 'PENDING'; }).length} menunggu</span>
+                    </div>
+                    ${myReqs.map(function (r) {
+                      var stBadge = r.status === 'APPROVED'
+                        ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold" style="background:#dcfce7; color:#15803d;">Disetujui</span>'
+                        : (r.status === 'REJECTED'
+                          ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold" style="background:#fee2e2; color:#b91c1c;">Ditolak</span>'
+                          : '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold" style="background:#fef3c7; color:#92400e;">Menunggu</span>');
+                      return `
+                        <div class="flex items-start justify-between gap-2 text-[11px] pt-1 border-t border-slate-100">
+                          <div class="min-w-0">
+                            <div class="font-bold text-slate-800 truncate">${window.ArbaUtils.escapeHtml((r.outlet && r.outlet.name) || '-')}</div>
+                            ${r.status === 'REJECTED' && r.reviewNotes ? `<div class="text-[10px] text-rose-600">${window.ArbaUtils.escapeHtml(r.reviewNotes)}</div>` : `<div class="text-[10px] text-slate-500">${window.ArbaUtils.escapeHtml((r.outlet && r.outlet.cityName) || '-')}</div>`}
+                          </div>
+                          <div class="shrink-0">${stBadge}</div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                `;
+              })()}
               <div class="bg-slate-50 p-3 rounded-xl border border-slate-200/80 space-y-2.5 mb-3" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:0.75rem;">
                 <div class="flex items-center justify-between mb-2">
                   <label for="pwa-outlet-select" class="text-[11px] uppercase tracking-wider font-bold text-slate-600">
@@ -1845,12 +1878,15 @@
     var capturedLng = baseCoords.lng;
     var gpsLocked = false;
 
+    var stNow = window.ArbaStore.getState();
+    var isFieldSalesSubmit = stNow.currentRole === 'field-sales' || (stNow.currentUser && stNow.currentUser.role === 'field-sales');
+
     var modalHtml = `
       <div class="modal-dialog max-w-md" style="max-width:420px;">
         <div class="modal-header">
           <div class="flex items-center gap-2 text-on-surface">
             <span class="material-symbols-outlined text-primary text-[20px]">add_business</span>
-            <h3 class="font-bold text-sm">Tambah Toko / Apotek Baru</h3>
+            <h3 class="font-bold text-sm">${isFieldSalesSubmit ? 'Ajukan Outlet Baru' : 'Tambah Toko / Apotek Baru'}</h3>
           </div>
           <button class="icon-btn" type="button" onclick="window.ArbaApp.closeModal()">
             <span class="material-symbols-outlined text-[18px]">close</span>
@@ -1859,6 +1895,11 @@
 
         <form id="form-pwa-quick-outlet">
           <div class="modal-body text-xs space-y-3">
+            ${isFieldSalesSubmit ? `
+              <div class="px-3 py-2 rounded-lg text-[11px]" style="background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af;">
+                Pengajuan akan masuk ke <b>Daftar Verifikasi Admin</b> terlebih dahulu sebelum aktif di direktori resmi.
+              </div>
+            ` : ''}
             <!-- Auto-GPS Status Strip (No manual coordinate pinning) -->
             <div id="quick-gps-bar" class="px-3 py-2 rounded-lg flex items-center justify-between gap-2 text-[11px]" style="background:#f0fdfa; border:1px solid #99f6e4; color:#0f766e;">
               <div class="flex items-center gap-1.5 min-w-0">
@@ -1934,7 +1975,7 @@
 
           <div class="modal-footer">
             <button type="button" class="btn btn-outline" onclick="window.ArbaApp.closeModal()">Batal</button>
-            <button type="submit" id="btn-quick-outlet-submit" class="btn btn-primary">Simpan &amp; Pilih Outlet</button>
+            <button type="submit" id="btn-quick-outlet-submit" class="btn btn-primary">${isFieldSalesSubmit ? 'Kirim Pengajuan ke Admin' : 'Simpan &amp; Pilih Outlet'}</button>
           </div>
         </form>
       </div>
@@ -2072,7 +2113,7 @@
             return;
           }
 
-          window.ArbaStore.addOutlet({
+          var outletPayload = {
             name: nameVal,
             type: typeEl ? typeEl.value : 'Apotek Mandiri',
             city: cityVal,
@@ -2084,7 +2125,16 @@
             picPhone: phoneVal,
             address: addrVal,
             terms: (termsEl && termsEl.value) || 'Konsinyasi (Titip Jual)'
-          });
+          };
+
+          if (isFieldSalesSubmit) {
+            window.ArbaStore.requestOutlet(outletPayload);
+            window.ArbaApp.closeModal();
+            if (mainContainer) renderFieldSalesPwa(mainContainer);
+            return;
+          }
+
+          window.ArbaStore.addOutlet(outletPayload);
 
           var latestOutlets = window.ArbaStore.getState().outlets || [];
           var created = latestOutlets[0];
