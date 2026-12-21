@@ -1416,6 +1416,70 @@ window.ArbaStore = (function() {
     return manifest;
   }
 
+  function assignOrderToFleet(orderId, fleetSelector) {
+    const targetOrder = (state.orders || []).find(o => o.id === orderId || o.clientUuid === orderId);
+    if (!targetOrder) {
+      showToast('Pesanan tidak ditemukan.', 'warning');
+      return null;
+    }
+    if (!Array.isArray(state.driverManifests) || state.driverManifests.length === 0) {
+      showToast('Belum ada armada terdaftar. Tambahkan armada terlebih dahulu.', 'warning');
+      return null;
+    }
+    const sel = fleetSelector || {};
+    const targetManifest = state.driverManifests.find(m =>
+      (sel.manifestId && m.id && m.id === sel.manifestId) ||
+      (sel.vehiclePlate && String(m.vehiclePlate || '').toLowerCase() === String(sel.vehiclePlate).toLowerCase()) ||
+      (sel.driverName && String(m.driverName || '').toLowerCase() === String(sel.driverName).toLowerCase())
+    );
+    if (!targetManifest) {
+      showToast('Armada pengiriman tidak ditemukan.', 'warning');
+      return null;
+    }
+    if (!Array.isArray(targetManifest.orders)) targetManifest.orders = [];
+
+    let preservedDelivered = false;
+    let preservedDeliveredTime = undefined;
+    state.driverManifests.forEach(m => {
+      if (!Array.isArray(m.orders)) m.orders = [];
+      const idx = m.orders.findIndex(o => o.orderId === targetOrder.id || o.orderId === targetOrder.clientUuid);
+      if (idx !== -1) {
+        if (m.orders[idx].delivered) {
+          preservedDelivered = true;
+          preservedDeliveredTime = m.orders[idx].deliveredTime;
+        }
+        m.orders.splice(idx, 1);
+      }
+    });
+
+    targetManifest.orders.push({
+      orderId: targetOrder.id,
+      outletName: targetOrder.outletName,
+      address: targetOrder.address || targetOrder.city || '-',
+      amount: Number(targetOrder.totalAmount) || 0,
+      delivered: preservedDelivered,
+      deliveredTime: preservedDeliveredTime
+    });
+    targetManifest.totalOutlets = targetManifest.orders.length;
+
+    recordAuditLog({
+      action: 'ASSIGN_ORDER_TO_FLEET',
+      outletId: targetOrder.outletId,
+      outletName: targetOrder.outletName,
+      docRef: targetOrder.clientUuid || targetOrder.id,
+      details: `Pesanan ${targetOrder.outletName} ditugaskan ke armada ${targetManifest.vehiclePlate} (${targetManifest.driverName}).`
+    });
+    showToast(`Pesanan ${targetOrder.outletName} ditugaskan ke armada ${targetManifest.driverName}!`, 'local_shipping');
+    notify();
+    syncMutationToServer('ASSIGN_ORDER_TO_FLEET', {
+      orderId: targetOrder.id,
+      manifestId: targetManifest.id || null,
+      vehiclePlate: targetManifest.vehiclePlate,
+      driverName: targetManifest.driverName
+    }, `Tugaskan ${targetOrder.outletName} ke ${targetManifest.driverName}`);
+    return targetManifest;
+  }
+
   function requestOutlet(newOutlet) {
     const cityDefaultCoords = {
       Solo: { lat: -7.5695, lng: 110.8250 },
@@ -3828,6 +3892,7 @@ window.ArbaStore = (function() {
     scheduleSalesVisit,
     markOrderDelivered,
     addDriverManifest,
+    assignOrderToFleet,
     addOutlet,
     requestOutlet,
     approveOutletRequest,

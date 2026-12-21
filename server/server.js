@@ -2953,6 +2953,57 @@ function applyMutationOnCentralState(state, mutation, callerUser) {
       break;
     }
 
+    case 'ASSIGN_ORDER_TO_FLEET': {
+      const targetOrder = (state.orders || []).find((o) =>
+        (p.orderId && (o.id === p.orderId || o.clientUuid === p.orderId))
+      );
+      if (!targetOrder) break;
+      if (!Array.isArray(state.driverManifests)) state.driverManifests = [];
+      const targetManifest = state.driverManifests.find((m) =>
+        (p.manifestId && m.id && m.id === p.manifestId) ||
+        (p.vehiclePlate && String(m.vehiclePlate || '').toLowerCase() === String(p.vehiclePlate).toLowerCase()) ||
+        (p.driverName && String(m.driverName || '').toLowerCase() === String(p.driverName).toLowerCase())
+      );
+      if (!targetManifest) break;
+      if (!Array.isArray(targetManifest.orders)) targetManifest.orders = [];
+
+      // Hapus order dari armada lain agar tidak ganda bila dipindahkan
+      let preservedDelivered = false;
+      let preservedDeliveredTime = undefined;
+      state.driverManifests.forEach((m) => {
+        if (!Array.isArray(m.orders)) m.orders = [];
+        const existingIdx = m.orders.findIndex((o) => o.orderId === targetOrder.id || o.orderId === targetOrder.clientUuid);
+        if (existingIdx !== -1) {
+          if (m.orders[existingIdx].delivered) {
+            preservedDelivered = true;
+            preservedDeliveredTime = m.orders[existingIdx].deliveredTime;
+          }
+          m.orders.splice(existingIdx, 1);
+        }
+      });
+
+      targetManifest.orders.push({
+        orderId: targetOrder.id,
+        outletName: targetOrder.outletName,
+        address: targetOrder.address || targetOrder.city || '-',
+        amount: Number(targetOrder.totalAmount) || 0,
+        delivered: preservedDelivered,
+        deliveredTime: preservedDeliveredTime
+      });
+      targetManifest.totalOutlets = targetManifest.orders.length;
+
+      recordServerAuditLog(state, {
+        action: 'ASSIGN_ORDER_TO_FLEET',
+        actor: (callerUser && callerUser.name) || 'Admin Logistik',
+        actorRole: (callerUser && callerUser.title) || 'Operasional',
+        outletId: targetOrder.outletId,
+        outletName: targetOrder.outletName,
+        docRef: targetOrder.clientUuid || targetOrder.id,
+        details: `Pesanan ${targetOrder.outletName} ditugaskan ke armada ${targetManifest.vehiclePlate} (Driver: ${targetManifest.driverName}).`
+      });
+      break;
+    }
+
     case 'ADD_OUTLET': {
       if (p.outlet && !state.outlets.some((o) => o.id === p.outlet.id)) {
         state.outlets = [p.outlet, ...state.outlets];
@@ -3794,7 +3845,7 @@ const ROLE_ALLOWED_MUTATIONS = {
   'executive': new Set([
     'SUBMIT_ORDER', 'LOG_VISIT', 'APPROVE_ORDER', 'APPROVE_EXPIRY_OVERRIDE', 'BATCH_APPROVE_ORDERS', 'REJECT_ORDER',
     'ADD_INBOUND_BATCH', 'ADJUST_STOCK', 'QUARANTINE_BATCH', 'SUBSTITUTE_BATCH', 'ADJUST_ORDER_QTY',
-    'CREATE_SUPPLIER_PO', 'SCHEDULE_VISIT', 'MARK_DELIVERED', 'ADD_DRIVER_MANIFEST', 'ADD_OUTLET',
+    'CREATE_SUPPLIER_PO', 'SCHEDULE_VISIT', 'MARK_DELIVERED', 'ADD_DRIVER_MANIFEST', 'ASSIGN_ORDER_TO_FLEET', 'ADD_OUTLET',
     'REQUEST_OUTLET', 'APPROVE_OUTLET_REQUEST', 'REJECT_OUTLET_REQUEST',
     'RECORD_WAREHOUSE_LOAD', 'RECONCILE_LOADING', 'IMPORT_OUTLETS', 'IMPORT_PRODUCTS',
     'REBALANCE_CONSIGNMENT', 'BATCH_REBALANCE_CONSIGNMENT', 'RESOLVE_EXPIRY_ALARM',
@@ -3804,13 +3855,13 @@ const ROLE_ALLOWED_MUTATIONS = {
   'inventory': new Set([
     'ADD_INBOUND_BATCH', 'ADJUST_STOCK', 'QUARANTINE_BATCH', 'SUBSTITUTE_BATCH', 'ADJUST_ORDER_QTY',
     'CREATE_SUPPLIER_PO', 'RECORD_WAREHOUSE_LOAD', 'RECONCILE_LOADING', 'IMPORT_PRODUCTS', 'REQUEST_OUTLET',
-    'APPROVE_ORDER', 'APPROVE_EXPIRY_OVERRIDE', 'BATCH_APPROVE_ORDERS', 'MARK_DELIVERED', 'ADD_DRIVER_MANIFEST', 'REBALANCE_CONSIGNMENT',
+    'APPROVE_ORDER', 'APPROVE_EXPIRY_OVERRIDE', 'BATCH_APPROVE_ORDERS', 'MARK_DELIVERED', 'ADD_DRIVER_MANIFEST', 'ASSIGN_ORDER_TO_FLEET', 'REBALANCE_CONSIGNMENT',
     'BATCH_REBALANCE_CONSIGNMENT', 'RESOLVE_EXPIRY_ALARM', 'SUBMIT_RETURN', 'VERIFY_RETURN', 'DESTROY_RETURN_BAP',
     'UPDATE_USER', 'CHANGE_USER_PASSWORD'
   ]),
   'sales-ops': new Set([
     'APPROVE_ORDER', 'APPROVE_EXPIRY_OVERRIDE', 'BATCH_APPROVE_ORDERS', 'REJECT_ORDER', 'SUBSTITUTE_BATCH',
-    'ADJUST_ORDER_QTY', 'MARK_DELIVERED', 'ADD_DRIVER_MANIFEST', 'ADD_OUTLET', 'REQUEST_OUTLET',
+    'ADJUST_ORDER_QTY', 'MARK_DELIVERED', 'ADD_DRIVER_MANIFEST', 'ASSIGN_ORDER_TO_FLEET', 'ADD_OUTLET', 'REQUEST_OUTLET',
     'APPROVE_OUTLET_REQUEST', 'REJECT_OUTLET_REQUEST', 'SCHEDULE_VISIT',
     'IMPORT_OUTLETS', 'UPDATE_OUTLET_CREDIT_POLICY', 'REBALANCE_CONSIGNMENT',
     'BATCH_REBALANCE_CONSIGNMENT', 'RESOLVE_EXPIRY_ALARM', 'SUBMIT_ORDER', 'LOG_VISIT',

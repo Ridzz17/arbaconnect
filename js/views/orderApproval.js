@@ -31,6 +31,15 @@
     var orders = appState.orders;
     var driverManifests = appState.driverManifests;
 
+    function findAssignedManifest(order) {
+      if (!order) return null;
+      return (driverManifests || []).find(function (m) {
+        return Array.isArray(m.orders) && m.orders.some(function (mo) {
+          return mo.orderId === order.id || mo.orderId === order.clientUuid;
+        });
+      }) || null;
+    }
+
     var pendingOrders = orders.filter(function (o) { return o.status === 'PENDING'; });
     var approvedOrders = orders.filter(function (o) { return o.status === 'APPROVED'; });
     var rejectedOrders = orders.filter(function (o) { return o.status === 'REJECTED'; });
@@ -327,9 +336,19 @@
                         </div>
 
                         <div class="py-3 space-y-2">
-                          <span class="text-xs uppercase tracking-wider font-semibold text-on-surface-variant block mb-2">
-                            Daftar Titik Kirim Outlet:
-                          </span>
+                          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <span class="text-xs uppercase tracking-wider font-semibold text-on-surface-variant">
+                              Daftar Titik Kirim Outlet:
+                            </span>
+                            <button
+                              type="button"
+                              class="btn-fleet-add-order px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-primary hover:text-white text-primary text-[11px] font-semibold border border-border-subtle cursor-pointer inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                              data-vehicle-plate="${window.ArbaUtils.escapeHtml(manifest.vehiclePlate)}"
+                            >
+                              <span class="material-symbols-outlined text-[14px]">add</span>
+                              <span>Tambah Titik Kirim</span>
+                            </button>
+                          </div>
                           ${(manifest.orders || []).length === 0 ? `
                             <div class="p-3 rounded-lg bg-surface-container-low border border-border-subtle/30 text-xs text-on-surface-variant text-center">
                               Armada siap diberangkatkan — belum ada titik kirim outlet yang ditugaskan.
@@ -751,10 +770,31 @@
                               <span>Konfirmasi Pesanan (Potong Stok Otomatis)</span>
                             </button>
                           ` : `
-                            <span class="px-4 py-2.5 rounded-lg bg-status-success-bg text-status-success-text font-semibold text-xs flex items-center gap-1.5">
-                              <span class="material-symbols-outlined text-[18px]">task_alt</span>
-                              ${order.expiryOverrideStatus === 'APPROVED_OVERRIDE' ? 'Disetujui via Override Near-ED' : 'Telah Dikonfirmasi Gudang'}
-                            </span>
+                            ${(function () {
+                              var assigned = findAssignedManifest(order);
+                              return `
+                                <span class="px-3.5 py-2 rounded-lg bg-status-success-bg text-status-success-text font-semibold text-xs inline-flex items-center gap-1.5">
+                                  <span class="material-symbols-outlined text-[18px]">task_alt</span>
+                                  ${order.expiryOverrideStatus === 'APPROVED_OVERRIDE' ? 'Disetujui via Override Near-ED' : 'Telah Dikonfirmasi Gudang'}
+                                </span>
+                                ${order.status === 'APPROVED' ? `
+                                  ${assigned ? `
+                                    <span class="px-2.5 py-2 rounded-lg bg-primary/10 text-primary font-semibold text-xs inline-flex items-center gap-1">
+                                      <span class="material-symbols-outlined text-[16px]">local_shipping</span>
+                                      <span>Armada: ${window.ArbaUtils.escapeHtml(assigned.driverName)}</span>
+                                    </span>
+                                  ` : ''}
+                                  <button
+                                    type="button"
+                                    class="btn-assign-fleet px-3.5 py-2 rounded-lg bg-secondary hover:bg-secondary-container text-white font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer border-0 whitespace-nowrap shadow-xs"
+                                    data-order-id="${window.ArbaUtils.escapeHtml(order.id)}"
+                                  >
+                                    <span class="material-symbols-outlined text-[17px]">local_shipping</span>
+                                    <span>${assigned ? 'Pindah Armada' : 'Tugaskan ke Armada'}</span>
+                                  </button>
+                                ` : ''}
+                              `;
+                            })()}
                           `}
                         </div>
                       </div>
@@ -857,7 +897,19 @@
                               <span class="material-symbols-outlined text-[18px]">done</span>
                               <span>Konfirmasi Cepat</span>
                             </button>
-                          ` : ''}
+                          ` : (order.status === 'APPROVED' ? (function () {
+                            var assignedRow = findAssignedManifest(order);
+                            return `
+                              <button
+                                type="button"
+                                class="btn-assign-fleet px-3 py-2 rounded-lg ${assignedRow ? 'bg-surface-container-low text-primary border border-border-subtle hover:bg-primary hover:text-white' : 'bg-secondary text-white border-0 hover:bg-secondary-container'} font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+                                data-order-id="${window.ArbaUtils.escapeHtml(order.id)}"
+                              >
+                                <span class="material-symbols-outlined text-[16px]">local_shipping</span>
+                                <span>${assignedRow ? window.ArbaUtils.escapeHtml(assignedRow.driverName.split(' ')[0]) : 'Tugaskan Armada'}</span>
+                              </button>
+                            `;
+                          })() : '')}
                         `}
                       </div>
                     </div>
@@ -1248,6 +1300,110 @@
     var btnAddFleetCard = container.querySelector('#btn-add-fleet-card');
     if (btnAddFleetCard) {
       btnAddFleetCard.addEventListener('click', openAddFleetModal);
+    }
+
+    // Assign Approved Order to Fleet / Add Stop to Fleet
+    container.querySelectorAll('.btn-assign-fleet').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        openAssignFleetModal({ orderId: btn.getAttribute('data-order-id') });
+      });
+    });
+    container.querySelectorAll('.btn-fleet-add-order').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        openAssignFleetModal({ vehiclePlate: btn.getAttribute('data-vehicle-plate') });
+      });
+    });
+  }
+
+  // Modal: Tugaskan Order Disetujui ke Armada Pengiriman
+  function openAssignFleetModal(opts) {
+    opts = opts || {};
+    var st = window.ArbaStore.getState();
+    var manifests = st.driverManifests || [];
+    if (!manifests.length) {
+      window.ArbaApp.showToast('Belum ada armada terdaftar. Tambahkan armada terlebih dahulu.', 'warning');
+      return;
+    }
+    var approvedOrders = (st.orders || []).filter(function (o) { return o.status === 'APPROVED'; });
+    if (!approvedOrders.length) {
+      window.ArbaApp.showToast('Belum ada pesanan berstatus APPROVED yang siap dikirim.', 'warning');
+      return;
+    }
+
+    var selectedOrder = opts.orderId
+      ? approvedOrders.find(function (o) { return o.id === opts.orderId || o.clientUuid === opts.orderId; })
+      : (approvedOrders.find(function (o) {
+          return !manifests.some(function (m) {
+            return Array.isArray(m.orders) && m.orders.some(function (mo) { return mo.orderId === o.id; });
+          });
+        }) || approvedOrders[0]);
+    if (!selectedOrder) selectedOrder = approvedOrders[0];
+
+    var selectedManifest = opts.vehiclePlate
+      ? manifests.find(function (m) { return m.vehiclePlate === opts.vehiclePlate; })
+      : (manifests.find(function (m) {
+          return Array.isArray(m.orders) && m.orders.some(function (mo) { return mo.orderId === selectedOrder.id; });
+        }) || manifests[0]);
+    if (!selectedManifest) selectedManifest = manifests[0];
+
+    var esc = window.ArbaUtils.escapeHtml;
+    var modalHtml = `
+      <div class="modal-dialog max-w-xl">
+        <div class="modal-header">
+          <div class="flex items-start gap-2.5 flex-1 min-w-0">
+            <span class="material-symbols-outlined text-secondary text-[24px] shrink-0">local_shipping</span>
+            <div class="min-w-0">
+              <h3 class="modal-title">Tugaskan Pengiriman ke Armada</h3>
+              <p class="text-xs text-on-surface-variant mt-0.5">Hubungkan faktur yang telah disetujui ke driver &amp; kendaraan pengiriman.</p>
+            </div>
+          </div>
+          <button class="icon-btn shrink-0" type="button" onclick="window.ArbaApp.closeModal()" aria-label="Tutup">
+            <span class="material-symbols-outlined text-[20px]">close</span>
+          </button>
+        </div>
+
+        <form id="form-assign-fleet" class="modal-body text-xs space-y-3">
+          <div>
+            <label for="assign-order-select" class="block font-semibold text-on-surface mb-1">Pilih Faktur / Outlet (Status Disetujui) *</label>
+            <select id="assign-order-select" class="form-select w-full font-semibold">
+              ${approvedOrders.map(function (o) {
+                return `<option value="${esc(o.id)}" ${o.id === selectedOrder.id ? 'selected' : ''}>${esc(o.outletName)} (${esc(o.city || '-')}) — ${window.ArbaUtils.formatRupiah(o.totalAmount)}</option>`;
+              }).join('')}
+            </select>
+          </div>
+
+          <div>
+            <label for="assign-fleet-select" class="block font-semibold text-on-surface mb-1">Pilih Armada &amp; Driver *</label>
+            <select id="assign-fleet-select" class="form-select w-full font-semibold">
+              ${manifests.map(function (m) {
+                return `<option value="${esc(m.vehiclePlate)}" ${m.vehiclePlate === selectedManifest.vehiclePlate ? 'selected' : ''}>${esc(m.vehiclePlate)} — Driver: ${esc(m.driverName)} (${esc(m.routeArea || '-')})</option>`;
+              }).join('')}
+            </select>
+          </div>
+
+          <div class="modal-footer" style="padding: 0.75rem 0 0 0; border-top: 1px solid var(--color-border-subtle);">
+            <button type="button" class="btn btn-outline" onclick="window.ArbaApp.closeModal()">Batal</button>
+            <button type="submit" class="btn btn-primary">
+              <span class="material-symbols-outlined text-[16px]">local_shipping</span>
+              <span>Simpan Penugasan Armada</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    window.ArbaApp.openModal(modalHtml);
+    var form = document.getElementById('form-assign-fleet');
+    if (form) {
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var oId = (document.getElementById('assign-order-select') || {}).value;
+        var plate = (document.getElementById('assign-fleet-select') || {}).value;
+        var updated = window.ArbaStore.assignOrderToFleet(oId, { vehiclePlate: plate });
+        if (updated) {
+          window.ArbaApp.closeModal();
+        }
+      });
     }
   }
 
