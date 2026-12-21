@@ -422,7 +422,7 @@
                     <button id="filter-stream-pending" type="button" class="px-2.5 py-1 rounded text-[11px] transition-all cursor-pointer border-0 ${state.streamFilter === 'PENDING' ? 'bg-surface-container-lowest text-primary font-bold shadow-xs' : 'bg-transparent text-on-surface-variant hover:text-on-surface'}">Menunggu</button>
                   </div>
                 </div>
-              ` : `
+              ` : ((!appState.currentUser || appState.currentUser.role === 'super-admin' || appState.currentUser.role === 'executive') ? `
                 <div class="flex flex-wrap items-center gap-2">
                   <button
                     id="btn-open-sales-target-modal"
@@ -433,7 +433,7 @@
                     <span>Atur Target Sales</span>
                   </button>
                 </div>
-              `}
+              ` : '')}
             </div>
 
             ${state.activeOpsTab === 'stream'
@@ -510,7 +510,7 @@
                 </div>
                 <button
                   type="button"
-                  class="btn-orange-alarm-restock px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white text-[11px] font-semibold cursor-pointer border-0 shrink-0 whitespace-nowrap"
+                  class="btn-orange-alarm-restock px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white text-[11px] font-semibold cursor-pointer border-0 shrink-0 whitespace-nowrap self-start sm:self-center"
                   data-sku="${esc(al.sku)}"
                   data-name="${esc(al.name)}"
                 >
@@ -544,7 +544,7 @@
                 </div>
                 <button
                   type="button"
-                  class="btn-pink-alarm-notify px-2.5 py-1.5 rounded-lg bg-surface-container-lowest hover:bg-primary hover:text-white text-on-surface text-[11px] font-semibold cursor-pointer border border-border-subtle shrink-0 whitespace-nowrap transition-colors"
+                  class="btn-pink-alarm-notify px-2.5 py-1.5 rounded-lg bg-surface-container-lowest hover:bg-primary hover:text-white text-on-surface text-[11px] font-semibold cursor-pointer border border-border-subtle shrink-0 whitespace-nowrap self-start sm:self-center transition-colors"
                   data-location-type="${esc(pk.locationType || '')}"
                   data-outlet-id="${esc(pk.outletId || '')}"
                   data-sku="${esc(pk.sku || '')}"
@@ -652,7 +652,7 @@
               <div class="text-[10px] text-on-surface-variant font-semibold">GPS &gt;200m</div>
             </div>
           </div>
-          <div class="grid grid-cols-2 gap-2">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button type="button" id="btn-exec-goto-crm-aging" class="py-2 px-3 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface text-[11px] font-semibold border border-border-subtle/60 cursor-pointer">
               Kelola Piutang CRM
             </button>
@@ -756,18 +756,7 @@
                       </div>
                     </td>
                   </tr>
-                ` : `
-                <div class="flex flex-wrap items-center gap-2">
-                  <button
-                    id="btn-open-sales-target-modal"
-                    type="button"
-                    class="flex items-center gap-1.5 bg-primary hover:bg-primary-container text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors cursor-pointer border-0 whitespace-nowrap shadow-xs"
-                  >
-                    <span class="material-symbols-outlined text-[15px]">track_changes</span>
-                    <span>Atur Target Sales</span>
-                  </button>
-                </div>
-              `}
+                ` : ''}
               `;
             }).join('')}
           </tbody>

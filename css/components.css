@@ -1262,6 +1262,7 @@ html.dark .arba-info-popover {
   flex-wrap: wrap;
   gap: 0.25rem;
   padding: 0.25rem;
+  max-width: 100%;
   border-radius: var(--radius-lg);
   background-color: var(--color-surface-container-low);
   border: 1px solid color-mix(in srgb, var(--color-border-subtle) 65%, transparent);
@@ -1498,6 +1499,16 @@ html.dark .arba-info-popover {
   .action-dropdown-menu {
     right: auto;
     left: 0;
+    max-width: calc(100vw - 1.5rem);
+  }
+
+  .seg-tabs {
+    width: 100%;
+  }
+
+  .seg-tab {
+    padding: 0.35rem 0.6rem;
+    font-size: 0.72rem;
   }
 }
 

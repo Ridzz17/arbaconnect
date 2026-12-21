@@ -805,3 +805,19 @@ html.dark .text-rose-700    { color: #f87171; }
 .max-w-\[300px\]  { max-width: 300px; }
 .max-h-\[360px\]  { max-height: 360px; }
 .hover\:bg-surface-container-low\/50:hover { background-color: color-mix(in srgb, var(--color-surface-container-low) 50%, transparent); }
+
+/* Additional Audited UI Utilities */
+.mb-0\.5                       { margin-bottom: 0.125rem; }
+.break-all                     { word-break: break-all; }
+.max-h-\[480px\]               { max-height: 480px; }
+.max-w-\[420px\]               { max-width: 420px; }
+.bg-\[\#005c55\]               { background-color: #005c55; }
+.text-\[\#005c55\]             { color: #005c55; }
+.disabled\:opacity-40:disabled { opacity: 0.4; }
+.disabled\:opacity-60:disabled { opacity: 0.6; }
+.hover\:text-primary:hover     { color: var(--color-primary); }
+.hover\:bg-amber-700:hover     { background-color: #b45309; }
+
+@media (min-width: 640px) {
+  .sm\:self-center { align-self: center; }
+}
