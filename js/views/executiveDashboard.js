@@ -422,7 +422,18 @@
                     <button id="filter-stream-pending" type="button" class="px-2.5 py-1 rounded text-[11px] transition-all cursor-pointer border-0 ${state.streamFilter === 'PENDING' ? 'bg-surface-container-lowest text-primary font-bold shadow-xs' : 'bg-transparent text-on-surface-variant hover:text-on-surface'}">Menunggu</button>
                   </div>
                 </div>
-              ` : ''}
+              ` : `
+                <div class="flex flex-wrap items-center gap-2">
+                  <button
+                    id="btn-open-sales-target-modal"
+                    type="button"
+                    class="flex items-center gap-1.5 bg-primary hover:bg-primary-container text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors cursor-pointer border-0 whitespace-nowrap shadow-xs"
+                  >
+                    <span class="material-symbols-outlined text-[15px]">track_changes</span>
+                    <span>Atur Target Sales</span>
+                  </button>
+                </div>
+              `}
             </div>
 
             ${state.activeOpsTab === 'stream'
@@ -745,7 +756,18 @@
                       </div>
                     </td>
                   </tr>
-                ` : ''}
+                ` : `
+                <div class="flex flex-wrap items-center gap-2">
+                  <button
+                    id="btn-open-sales-target-modal"
+                    type="button"
+                    class="flex items-center gap-1.5 bg-primary hover:bg-primary-container text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors cursor-pointer border-0 whitespace-nowrap shadow-xs"
+                  >
+                    <span class="material-symbols-outlined text-[15px]">track_changes</span>
+                    <span>Atur Target Sales</span>
+                  </button>
+                </div>
+              `}
               `;
             }).join('')}
           </tbody>
@@ -769,6 +791,8 @@
 
   function renderSalesPerformanceTable(salesPerformance) {
     var esc = window.ArbaUtils.escapeHtml;
+    var stNow = window.ArbaStore.getState();
+    var canEditTarget = !stNow.currentUser || stNow.currentUser.role === 'super-admin' || stNow.currentUser.role === 'executive';
     return `
       <div class="overflow-x-auto rounded-lg border border-border-subtle/40">
         <table class="w-full text-left border-collapse text-xs">
@@ -779,6 +803,7 @@
               <th class="px-3 py-2.5 font-bold text-center">Effective Call</th>
               <th class="px-3 py-2.5 font-bold text-right">Realisasi / Target Bulan</th>
               <th class="px-3 py-2.5 font-bold text-right">Capaian</th>
+              ${canEditTarget ? '<th class="px-3 py-2.5 font-bold text-right no-print">Aksi</th>' : ''}
             </tr>
           </thead>
           <tbody class="divide-y divide-border-subtle/40 text-on-surface">
@@ -802,6 +827,17 @@
                   <td class="px-3 py-2.5 text-right">
                     <span class="badge ${badgeCls}">${rep.revenuePct}%</span>
                   </td>
+                  ${canEditTarget ? `
+                    <td class="px-3 py-2.5 text-right no-print">
+                      <button
+                        type="button"
+                        class="btn-edit-sales-target px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-primary hover:text-white text-on-surface text-[11px] font-semibold border border-border-subtle cursor-pointer whitespace-nowrap transition-colors"
+                        data-rep-id="${esc(rep.id)}"
+                      >
+                        Atur Target
+                      </button>
+                    </td>
+                  ` : ''}
                 </tr>
               `;
             }).join('')}
@@ -1009,6 +1045,18 @@
           'Instruksi Rotasi Stok dikirim ke ' + sales + ': Tarik ' + qty + ' unit ' + prod + ' dari ' + outlet,
           'published_with_changes'
         );
+      });
+    });
+
+    var btnOpenTarget = container.querySelector('#btn-open-sales-target-modal');
+    if (btnOpenTarget) {
+      btnOpenTarget.addEventListener('click', function () {
+        openSalesTargetModal(null);
+      });
+    }
+    container.querySelectorAll('.btn-edit-sales-target').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        openSalesTargetModal(btn.getAttribute('data-rep-id'));
       });
     });
 
@@ -1349,6 +1397,110 @@
       </div>
     `;
     window.ArbaApp.openModal(modalHtml);
+  }
+
+  function openSalesTargetModal(initialRepId) {
+    var appState = window.ArbaStore.getState();
+    var team = appState.salesTeam || [];
+    if (!team.length) {
+      window.ArbaApp.showToast('Belum ada data tim sales yang tersedia.', 'warning');
+      return;
+    }
+    var selected = team.find(function (s) { return s.id === initialRepId; }) || team[0];
+    var esc = window.ArbaUtils.escapeHtml;
+
+    var modalHtml = `
+      <div class="modal-dialog max-w-xl">
+        <div class="modal-header">
+          <div class="flex items-start gap-2.5 flex-1 min-w-0">
+            <span class="material-symbols-outlined text-primary text-[24px] shrink-0">track_changes</span>
+            <div class="min-w-0">
+              <h3 class="modal-title">Atur Target Sales Lapangan</h3>
+              <p class="text-xs text-on-surface-variant mt-0.5">Ubah target kunjungan harian &amp; target omset bulanan per personel sales.</p>
+            </div>
+          </div>
+          <button class="icon-btn shrink-0" type="button" onclick="window.ArbaApp.closeModal()" aria-label="Tutup">
+            <span class="material-symbols-outlined text-[20px]">close</span>
+          </button>
+        </div>
+
+        <form id="form-sales-target" class="modal-body text-xs space-y-3">
+          <div>
+            <label for="st-rep-select" class="block font-semibold text-on-surface mb-1">Pilih Sales Rep *</label>
+            <select id="st-rep-select" class="form-select w-full font-semibold">
+              ${team.map(function (s) {
+                return `<option value="${esc(s.id)}" ${s.id === selected.id ? 'selected' : ''}>${esc(s.name)} (${esc(s.id)} — ${esc(s.area || 'Solo Raya')})</option>`;
+              }).join('')}
+            </select>
+          </div>
+
+          <div class="form-grid-2">
+            <div>
+              <label for="st-visit-target" class="block font-semibold text-on-surface mb-1">Target Kunjungan Harian (Outlet/Hari) *</label>
+              <input id="st-visit-target" type="number" min="1" max="200" required value="${Number(selected.dailyVisitTarget) || 15}" class="form-input w-full font-mono font-bold" />
+            </div>
+            <div>
+              <label for="st-revenue-target" class="block font-semibold text-on-surface mb-1">Target Omset Bulanan (IDR) *</label>
+              <input id="st-revenue-target" type="number" min="0" step="500000" required value="${Number(selected.monthlyRevenueTarget) || 0}" class="form-input w-full font-mono font-bold" />
+              <div id="st-revenue-preview" class="text-[11px] text-primary font-semibold mt-1">${window.ArbaUtils.formatRupiah(selected.monthlyRevenueTarget || 0)}</div>
+            </div>
+          </div>
+
+          <div>
+            <label for="st-area" class="block font-semibold text-on-surface mb-1">Rayon / Wilayah Tugas</label>
+            <input id="st-area" type="text" value="${esc(selected.area || '')}" class="form-input w-full" placeholder="Contoh: Solo Tengah &amp; Laweyan" />
+          </div>
+
+          <div class="modal-footer" style="padding: 0.75rem 0 0 0; border-top: 1px solid var(--color-border-subtle);">
+            <button type="button" class="btn btn-outline" onclick="window.ArbaApp.closeModal()">Batal</button>
+            <button type="submit" class="btn btn-primary">
+              <span class="material-symbols-outlined text-[16px]">save</span>
+              <span>Simpan Target Sales</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    window.ArbaApp.openModal(modalHtml);
+
+    var repSelect = document.getElementById('st-rep-select');
+    var visitInput = document.getElementById('st-visit-target');
+    var revInput = document.getElementById('st-revenue-target');
+    var revPreview = document.getElementById('st-revenue-preview');
+    var areaInput = document.getElementById('st-area');
+
+    if (revInput && revPreview) {
+      revInput.addEventListener('input', function () {
+        revPreview.textContent = window.ArbaUtils.formatRupiah(Number(revInput.value) || 0);
+      });
+    }
+
+    if (repSelect) {
+      repSelect.addEventListener('change', function () {
+        var nextRep = (window.ArbaStore.getState().salesTeam || []).find(function (s) { return s.id === repSelect.value; });
+        if (!nextRep) return;
+        if (visitInput) visitInput.value = Number(nextRep.dailyVisitTarget) || 15;
+        if (revInput) revInput.value = Number(nextRep.monthlyRevenueTarget) || 0;
+        if (revPreview) revPreview.textContent = window.ArbaUtils.formatRupiah(nextRep.monthlyRevenueTarget || 0);
+        if (areaInput) areaInput.value = nextRep.area || '';
+      });
+    }
+
+    var form = document.getElementById('form-sales-target');
+    if (form) {
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var updated = window.ArbaStore.updateSalesTarget(repSelect ? repSelect.value : selected.id, {
+          dailyVisitTarget: Number(visitInput && visitInput.value) || 15,
+          monthlyRevenueTarget: Number(revInput && revInput.value) || 0,
+          area: areaInput ? areaInput.value.trim() : undefined
+        });
+        if (updated) {
+          window.ArbaApp.closeModal();
+        }
+      });
+    }
   }
 
   window.ArbaViews.renderExecutiveDashboard = renderExecutiveDashboard;

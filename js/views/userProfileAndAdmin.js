@@ -1363,6 +1363,34 @@
               </div>
             </div>
 
+            <!-- Target Sales Lapangan (khusus role field-sales) -->
+            ${(function () {
+              var stNow = window.ArbaStore.getState();
+              var existingRep = (stNow.salesTeam || []).find(function (s) {
+                return s.id === u.salesRepId || s.id === u.id || s.name === u.name;
+              });
+              var curVisit = (existingRep && existingRep.dailyVisitTarget) || 15;
+              var curRev = (existingRep && existingRep.monthlyRevenueTarget) || 50000000;
+              return `
+                <div id="adm-sales-target-section" class="p-3 rounded-xl bg-surface-container-low border border-border-subtle space-y-2 ${u.role === 'field-sales' ? '' : 'hidden'}">
+                  <div class="font-bold text-on-surface flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[16px] text-primary">track_changes</span>
+                    <span>Target Kinerja Sales Lapangan</span>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label for="adm-u-visit-target" class="block font-semibold text-on-surface mb-1">Target Kunjungan / Hari</label>
+                      <input type="number" id="adm-u-visit-target" min="1" max="200" value="${curVisit}" class="w-full p-2 rounded-lg border border-border-subtle bg-surface-container-lowest text-on-surface font-mono font-bold" />
+                    </div>
+                    <div>
+                      <label for="adm-u-revenue-target" class="block font-semibold text-on-surface mb-1">Target Omset Bulanan (IDR)</label>
+                      <input type="number" id="adm-u-revenue-target" min="0" step="500000" value="${curRev}" class="w-full p-2 rounded-lg border border-border-subtle bg-surface-container-lowest text-on-surface font-mono font-bold" />
+                    </div>
+                  </div>
+                </div>
+              `;
+            })()}
+
             <!-- Bagian Password & PIN -->
             <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
               <div class="font-bold text-amber-900 flex items-center gap-1.5">
@@ -1437,6 +1465,10 @@
         document.querySelectorAll('.adm-perm-checkbox').forEach(function (cb) {
           cb.checked = preset.indexOf(cb.value) !== -1;
         });
+        var targetSec = document.getElementById('adm-sales-target-section');
+        if (targetSec) {
+          targetSec.classList.toggle('hidden', r !== 'field-sales');
+        }
       };
     }
 
@@ -1463,11 +1495,19 @@
           password: document.getElementById('adm-u-password').value,
           pin: document.getElementById('adm-u-pin').value,
           permissions: selectedPerms,
-          defaultPath: selectedPerms[0] || 'user-profile-settings'
+          defaultPath: selectedPerms[0] || 'user-profile-settings',
+          dailyVisitTarget: Number((document.getElementById('adm-u-visit-target') || {}).value) || 15,
+          monthlyRevenueTarget: Number((document.getElementById('adm-u-revenue-target') || {}).value) || 50000000
         };
 
         if (isEdit) {
           window.ArbaStore.updateUserProfile(editUser.id, payload);
+          if (payload.role === 'field-sales' && typeof window.ArbaStore.updateSalesTarget === 'function') {
+            window.ArbaStore.updateSalesTarget(editUser.salesRepId || editUser.id, {
+              dailyVisitTarget: payload.dailyVisitTarget,
+              monthlyRevenueTarget: payload.monthlyRevenueTarget
+            });
+          }
         } else {
           window.ArbaStore.createNewUser(payload);
         }

@@ -3218,14 +3218,37 @@ function applyMutationOnCentralState(state, mutation, callerUser) {
             id: sanitizedNew.id,
             name: sanitizedNew.name,
             division: sanitizedNew.division || 'Madu & Herbal',
-            area: 'Solo Raya',
-            dailyVisitTarget: 15,
-            monthlyRevenueTarget: 50000000,
+            area: String(p.area || 'Solo Raya').trim(),
+            dailyVisitTarget: Math.max(1, Math.min(200, Number(p.dailyVisitTarget) || 15)),
+            monthlyRevenueTarget: Math.max(0, Number(p.monthlyRevenueTarget != null ? p.monthlyRevenueTarget : 50000000)),
             monthlyRevenueBase: 0,
             monthlyVisitBase: 0
           });
         }
       }
+      break;
+    }
+
+    case 'UPDATE_SALES_TARGET': {
+      if (!Array.isArray(state.salesTeam)) break;
+      const rep = state.salesTeam.find((s) =>
+        (p.salesRepId && s.id === p.salesRepId) ||
+        (p.name && String(s.name || '').toLowerCase() === String(p.name).toLowerCase())
+      );
+      if (!rep) break;
+      const nextVisit = Math.max(1, Math.min(200, Math.round(Number(p.dailyVisitTarget) || rep.dailyVisitTarget || 15)));
+      const nextRev = Math.max(0, Math.round(Number(p.monthlyRevenueTarget != null ? p.monthlyRevenueTarget : rep.monthlyRevenueTarget) || 0));
+      rep.dailyVisitTarget = nextVisit;
+      rep.monthlyRevenueTarget = nextRev;
+      if (p.area) rep.area = String(p.area).trim();
+      if (p.division) rep.division = String(p.division).trim();
+      recordServerAuditLog(state, {
+        action: 'UPDATE_SALES_TARGET',
+        actor: (callerUser && callerUser.name) || 'Direktur / Admin',
+        actorRole: (callerUser && callerUser.title) || 'Manajemen',
+        docRef: rep.id,
+        details: `Target sales ${rep.name} (${rep.id}) diperbarui: ${nextVisit} kunjungan/hari, Omset Rp ${nextRev.toLocaleString('id-ID')}/bln.`
+      });
       break;
     }
 
@@ -3776,7 +3799,7 @@ const ROLE_ALLOWED_MUTATIONS = {
     'RECORD_WAREHOUSE_LOAD', 'RECONCILE_LOADING', 'IMPORT_OUTLETS', 'IMPORT_PRODUCTS',
     'REBALANCE_CONSIGNMENT', 'BATCH_REBALANCE_CONSIGNMENT', 'RESOLVE_EXPIRY_ALARM',
     'UPDATE_OUTLET_CREDIT_POLICY', 'SUBMIT_RETURN', 'VERIFY_RETURN', 'DESTROY_RETURN_BAP', 'RECORD_COLLECTION',
-    'UPDATE_USER', 'CHANGE_USER_PASSWORD'
+    'UPDATE_SALES_TARGET', 'UPDATE_USER', 'CHANGE_USER_PASSWORD'
   ]),
   'inventory': new Set([
     'ADD_INBOUND_BATCH', 'ADJUST_STOCK', 'QUARANTINE_BATCH', 'SUBSTITUTE_BATCH', 'ADJUST_ORDER_QTY',

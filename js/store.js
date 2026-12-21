@@ -776,13 +776,15 @@ window.ArbaStore = (function() {
 
     state.users = [newUser, ...(state.users || [])];
     if (role === 'field-sales') {
+      const initVisit = Math.max(1, Math.min(200, Math.round(Number(userData.dailyVisitTarget) || 15)));
+      const initRev = Math.max(0, Math.round(Number(userData.monthlyRevenueTarget != null ? userData.monthlyRevenueTarget : 50000000)));
       state.salesTeam.push({
         id,
         name,
         division: newUser.division,
-        area: 'Solo Raya',
-        dailyVisitTarget: 15,
-        monthlyRevenueTarget: 50000000,
+        area: String(userData.area || 'Solo Raya').trim(),
+        dailyVisitTarget: initVisit,
+        monthlyRevenueTarget: initRev,
         monthlyRevenueBase: 0,
         monthlyVisitBase: 0
       });
@@ -790,8 +792,46 @@ window.ArbaStore = (function() {
 
     showToast(`Akun baru ${newUser.name} (${newUser.username}) berhasil ditambahkan!`, 'person_add');
     notify();
-    syncMutationToServer('CREATE_USER', { user: newUser }, `Tambah User Baru: ${newUser.name} (${newUser.role})`);
+    syncMutationToServer('CREATE_USER', {
+      user: newUser,
+      dailyVisitTarget: userData.dailyVisitTarget,
+      monthlyRevenueTarget: userData.monthlyRevenueTarget
+    }, `Tambah User Baru: ${newUser.name} (${newUser.role})`);
     return { ok: true, user: newUser };
+  }
+
+  function updateSalesTarget(salesRepId, updates) {
+    const uRole = state.currentUser && state.currentUser.role;
+    if (uRole && uRole !== 'super-admin' && uRole !== 'executive') {
+      showToast('Akses ditolak: Hanya Super Admin atau Direktur yang dapat mengatur target sales.', 'lock');
+      return null;
+    }
+    if (!Array.isArray(state.salesTeam)) return null;
+    const rep = state.salesTeam.find(s => s.id === salesRepId || s.name === salesRepId);
+    if (!rep) return null;
+    const upd = updates || {};
+    const nextVisit = Math.max(1, Math.min(200, Math.round(Number(upd.dailyVisitTarget) || rep.dailyVisitTarget || 15)));
+    const nextRev = Math.max(0, Math.round(Number(upd.monthlyRevenueTarget != null ? upd.monthlyRevenueTarget : rep.monthlyRevenueTarget) || 0));
+    rep.dailyVisitTarget = nextVisit;
+    rep.monthlyRevenueTarget = nextRev;
+    if (upd.area) rep.area = String(upd.area).trim();
+    if (upd.division) rep.division = String(upd.division).trim();
+    recordAuditLog({
+      action: 'UPDATE_SALES_TARGET',
+      docRef: rep.id,
+      details: `Target sales ${rep.name} (${rep.id}) diperbarui: ${nextVisit} kunjungan/hari, Omset Rp ${nextRev.toLocaleString('id-ID')}/bln.`
+    });
+    showToast(`Target ${rep.name} diperbarui (${nextVisit} kunj/hari · ${window.ArbaUtils ? window.ArbaUtils.formatRupiah(nextRev) : 'Rp ' + nextRev}).`, 'track_changes');
+    notify();
+    syncMutationToServer('UPDATE_SALES_TARGET', {
+      salesRepId: rep.id,
+      name: rep.name,
+      dailyVisitTarget: nextVisit,
+      monthlyRevenueTarget: nextRev,
+      area: rep.area,
+      division: rep.division
+    }, `Update Target Sales ${rep.name}`);
+    return rep;
   }
 
   function deleteUser(userId) {
@@ -3761,6 +3801,7 @@ window.ArbaStore = (function() {
     updateUserProfile,
     changeUserPassword,
     createNewUser,
+    updateSalesTarget,
     deleteUser,
     toggleSidebar,
     toggleDarkMode,
