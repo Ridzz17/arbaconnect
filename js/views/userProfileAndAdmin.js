@@ -402,7 +402,7 @@
                   <div class="p-4 rounded-xl bg-surface-container-low border border-border-subtle space-y-4 text-xs">
                     <div class="flex flex-col sm:flex-row gap-4 items-center">
                       <div class="p-2 bg-white rounded-xl border border-border-subtle shrink-0">
-                        ${window.ArbaUtils.generateQrSvg(pending2faSetup.otpauthUri, 168)}
+                        ${window.ArbaUtils.generateQrSvg(pending2faSetup.otpauthUri, 200)}
                       </div>
                       <div class="space-y-2 flex-1">
                         <div class="font-bold text-on-surface text-sm">1. Scan QR Code dengan Aplikasi Authenticator</div>
@@ -879,7 +879,7 @@
             ` : `
               <div class="space-y-2.5 text-xs">
                 <div class="flex justify-center p-2 rounded-lg bg-white" style="border:1px solid #e2e8f0;">
-                  ${window.ArbaUtils.generateQrSvg(pending2faSetup.otpauthUri, 150)}
+                  ${window.ArbaUtils.generateQrSvg(pending2faSetup.otpauthUri, 184)}
                 </div>
                 <div class="flex items-center justify-between gap-2">
                   <code class="px-2 py-1 rounded bg-slate-100 font-mono text-[10px] font-bold truncate" style="color:#005c55;">${window.ArbaUtils.escapeHtml((pending2faSetup.secret || '').replace(/(.{4})/g, '$1 ').trim())}</code>

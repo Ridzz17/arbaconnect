@@ -429,7 +429,11 @@ window.ArbaUtils = (function() {
     for (let i = 0; i < ap.length; i++) {
       for (let j = 0; j < ap.length; j++) {
         const cr = ap[i], cc = ap[j];
-        if (isFunc[cr][cc]) continue;
+        const overlapsFinder =
+          (cr <= 8 && cc <= 8) ||
+          (cr <= 8 && cc >= dim - 9) ||
+          (cr >= dim - 9 && cc <= 8);
+        if (overlapsFinder) continue;
         for (let dr = -2; dr <= 2; dr++) {
           for (let dc = -2; dc <= 2; dc++) {
             const dark = Math.abs(dr) === 2 || Math.abs(dc) === 2 || (dr === 0 && dc === 0);
@@ -505,11 +509,11 @@ window.ArbaUtils = (function() {
       let rem = data5;
       for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
       const fmt = ((data5 << 10) | rem) ^ 0x5412;
-      for (let i = 0; i <= 5; i++) grid[8][i] = (fmt >>> i) & 1;
-      grid[8][7] = (fmt >>> 6) & 1;
+      for (let i = 0; i <= 5; i++) grid[8][i] = (fmt >>> (14 - i)) & 1;
+      grid[8][7] = (fmt >>> 8) & 1;
       grid[8][8] = (fmt >>> 7) & 1;
-      grid[7][8] = (fmt >>> 8) & 1;
-      for (let i = 9; i < 15; i++) grid[14 - i][8] = (fmt >>> i) & 1;
+      grid[7][8] = (fmt >>> 6) & 1;
+      for (let i = 9; i < 15; i++) grid[14 - i][8] = (fmt >>> (14 - i)) & 1;
       for (let i = 0; i < 8; i++) grid[8][dim - 1 - i] = (fmt >>> i) & 1;
       for (let i = 8; i < 15; i++) grid[dim - 15 + i][8] = (fmt >>> i) & 1;
       grid[dim - 8][8] = 1;
