@@ -13,7 +13,7 @@
       if (typeof window !== 'undefined' && 'caches' in window) {
         window.caches.keys().then(function (keys) {
           keys.forEach(function (k) {
-            if (k.indexOf('arbaconnect-pwa-') === 0 && k !== 'arbaconnect-pwa-v59') {
+            if (k.indexOf('arbaconnect-pwa-') === 0 && k !== 'arbaconnect-pwa-v60') {
               window.caches.delete(k);
             }
           });
@@ -805,12 +805,6 @@
       }
 
       if (ordBadge) {
-        if (pendingOutletReqs > 0) {
-          itemsHtml += '<div data-notif-nav="b2b-crm-directory" data-notif-section="sec-crm-outlet-requests" class="search-item flex items-center gap-2 cursor-pointer p-2 rounded-lg hover:bg-surface-container-low transition-colors">' +
-            '<span class="material-symbols-outlined text-primary text-[18px] shrink-0">add_business</span>' +
-            '<div class="flex flex-col"><span class="font-medium text-on-surface">' + pendingOutletReqs + ' Pengajuan Outlet Baru</span>' +
-            '<span class="text-[11px] text-on-surface-variant">Verifikasi di Direktori B2B CRM</span></div></div>';
-        }
         if (pendingCount > 0) {
           ordBadge.textContent = pendingCount;
           ordBadge.classList.remove('hidden');
